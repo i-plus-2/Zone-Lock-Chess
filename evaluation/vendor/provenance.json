@@ -1,0 +1,6 @@
+{
+  "source_commit": "b4bc15a1e31ca13c30b53dad43c45c8abc78638d",
+  "source_path": "game/ai-engine.js",
+  "sha256": "9d3f551652436fa345e2154f5a5c70d9a83e4871983add0bc98a680fcac6dc2d",
+  "note": "Unmodified research MCTS. Local chess-engine.js re-exports the same pinned K=2 rule engine used by AlphaZero."
+}

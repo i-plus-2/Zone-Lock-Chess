@@ -7,3 +7,9 @@
 # 文档
 docs/
 research/
+
+# Isolated AlphaZero environment and generated experiment artifacts
+.venv-az/
+experiments/alphazero/runs/
+__pycache__/
+*.pyc
