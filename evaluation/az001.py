@@ -65,7 +65,7 @@ def play_match(rules,evaluators,config,starts,opponent,seed,parallel,emit=None,k
     for opening in starts:
         for color in (1,2):
             game_seed=[seed,0 if kind=='paired' else 1,opening['pair'],color,
-                       {'random':0,'initial':1,'mcts':2}[opponent]]
+                       {'random':0,'initial':1,'mcts':2,'checkpoint':3}[opponent]]
             pending.append(dict(pair=opening['pair'],candidate_side=color,state=opening['state'],
                 moves=list(opening['moves']),opening=list(opening['moves']),decisions=[],
                 rng=np.random.default_rng(np.random.SeedSequence(game_seed)),rng_seed=game_seed))
@@ -228,7 +228,9 @@ def main():
     parser.add_argument('--parallel',type=int,default=32)
     parser.add_argument('--seed',type=int,default=20261203)
     parser.add_argument('--device',choices=['auto','cpu','cuda'],default='auto')
-    parser.add_argument('--opponents',nargs='+',choices=['random','initial','mcts'],default=['random','initial'])
+    parser.add_argument('--opponents',nargs='+',choices=['random','initial','mcts','checkpoint'],default=['random','initial'])
+    parser.add_argument('--opponent-checkpoint',type=Path,help='Trained opponent for --opponents checkpoint')
+    parser.add_argument('--initial-checkpoint',type=Path,help='Original initial.pt for a resumed run')
     parser.add_argument('--mcts-simulations',type=int,default=64)
     parser.add_argument('--mcts-objective',choices=['outcome','stone-difference'],default='outcome')
     parser.add_argument('--mcts-rollout-depth',type=rollout_depth,default='full')
@@ -240,6 +242,9 @@ def main():
     args=parser.parse_args()
     if min(args.pairs,args.simulations,args.parallel,args.iteration,args.mcts_simulations)<1:parser.error('counts must be positive')
     if len(set(args.opponents))!=len(args.opponents):parser.error('duplicate opponents')
+    if 'checkpoint' in args.opponents or args.opponent_checkpoint:
+        if args.opponents!=['checkpoint'] or not args.opponent_checkpoint:
+            parser.error('--opponents checkpoint requires --opponent-checkpoint and a single opponent')
     started=time.perf_counter()
     training_config=json.loads((args.run/'config.json').read_text())
     validate(training_config)
@@ -248,12 +253,12 @@ def main():
                 reuse_tree=False,simulations=args.simulations)
     device,_=configure(config)
     candidate,trained=load_model(args.run/'checkpoints'/f'iteration-{args.iteration:03d}.pt',device)
-    initial,untrained=load_model(args.run/'checkpoints/initial.pt',device)
-    if trained['iteration']!=args.iteration or untrained['iteration']!=0:raise ValueError('incorrect checkpoint iteration')
+    initial,untrained=load_model(args.opponent_checkpoint or args.initial_checkpoint or args.run/'checkpoints/initial.pt',device)
+    if trained['iteration']!=args.iteration or (not args.opponent_checkpoint and untrained['iteration']!=0):raise ValueError('incorrect checkpoint iteration')
     for key in ('board_size','k','channels','blocks','value_target','seed'):
         if trained['config'][key]!=untrained['config'][key]:raise ValueError('checkpoint configuration mismatch: '+key)
     before=[model_digest(candidate),model_digest(initial)]
-    out=output_dir('evaluation',args.output);print('Output:',out,flush=True)
+    out=output_dir('head-to-head' if args.opponent_checkpoint else 'evaluation',args.output);print('Output:',out,flush=True)
     meta=dict(candidate=trained,initial=untrained,seed=args.seed,pairs=args.pairs,opponents=args.opponents,
         simulations=args.simulations,parallel=args.parallel,device=device,opening_plies=2,
         root_noise=0,temperature=0,reuse_tree=False,tie_break='minimum row-major action',
@@ -261,6 +266,9 @@ def main():
                             if p.suffix in ('.py','.mjs','.js','.json')})
     (out/'environment.json').write_text(json.dumps(environment(),indent=2),encoding='utf-8')
     evaluations={'candidate':Evaluator(candidate,device),'initial':Evaluator(initial,device)}
+    if args.opponent_checkpoint:
+        evaluations['checkpoint']=evaluations.pop('initial')
+        meta['opponent_checkpoint']=meta.pop('initial')
     results={};all_records=[];sanity=[]
     backend=(MCTSBackend(simulations=args.mcts_simulations,objective=args.mcts_objective,
         depth=args.mcts_rollout_depth,exploration=args.mcts_exploration,
@@ -297,7 +305,19 @@ def main():
         matches=results,empty_board=sanity,simulations=args.simulations,mcts=meta['mcts'],
         seconds=time.perf_counter()-started,models_unchanged=True,checkpoints_unchanged=True)
     (out/'summary.json').write_text(json.dumps(summary,indent=2),encoding='utf-8')
-    report(out,summary)
+    if args.opponent_checkpoint:
+        result=results['checkpoint']['statistics']
+        score=result['overall']
+        low,high=result['paired_score_bootstrap_95']
+        lines=[f"# Round {trained['iteration']} vs round {untrained['iteration']}",
+               f"Results from round {trained['iteration']}'s perspective.",
+               f"W/D/L: {score['wins']}/{score['draws']}/{score['losses']}. Score: {score['score_rate']:.2%}.",
+               f"Paired bootstrap 95% interval: {low:.2%} to {high:.2%}.",
+               f"{args.pairs} opening pairs, seed {args.seed}, {args.simulations} simulations per move for both models.",
+               f"{verified} games replay-verified, including two separate empty-board checks."]
+        (out/'report.md').write_text('\n\n'.join(lines)+'\n',encoding='utf-8')
+    else:
+        report(out,summary)
     print(json.dumps({name:r['statistics'] for name,r in results.items()}),flush=True)
     print('Verified all games; models/checkpoints unchanged. Report:',out/'report.md',flush=True)
 
