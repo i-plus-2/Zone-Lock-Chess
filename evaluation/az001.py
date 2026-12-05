@@ -188,9 +188,9 @@ def verify_records(rules,rows,n,k,simulations,mcts_simulations=None,mcts_depth='
     return len(rows)
 
 def report(out,summary):
-    lines=['# AZ-001 棋力评估','',
+    lines=['# AlphaZero 棋力评估','',
         f"主评估 {summary['main_games']} 局；空棋盘核对 {summary['sanity_games']} 局（单独报告）。",
-        f"N=7、K=2；模型每步 {summary['simulations']} 次模拟，关闭根噪声，按最大访问数落子，并列取最小行动编号；每步新建树。",'',
+        f"N={summary['board_size']}、K={summary['k']}；模型每步 {summary['simulations']} 次模拟，关闭根噪声，按最大访问数落子，并列取最小行动编号；每步新建树。",'',
         '100个（或命令指定数量的）独立随机合法两手开局，每个开局交换模型颜色各下一局；各对手共用开局集。开局按合法落点逐步均匀抽样、有放回，允许偶然重复。',
         '结论针对该开局分布，不等同于空棋盘最优策略、棋盘公平性或理论不败证明。',
         '初始模型与候选模型搜索预算相同；随机对手在合法动作中均匀采样，不做搜索。','','| 对手 | 执色 | 胜/平/负 | 得分率 |',
@@ -248,7 +248,7 @@ def main():
     started=time.perf_counter()
     training_config=json.loads((args.run/'config.json').read_text())
     validate(training_config)
-    if training_config['board_size']!=7:parser.error('AZ-001 evaluator requires N=7')
+    n, k = training_config['board_size'], training_config['k']
     config=dict(training_config,device=args.device,seed=args.seed,root_noise=0.,temperature_moves=0,
                 reuse_tree=False,simulations=args.simulations)
     device,_=configure(config)
@@ -278,7 +278,7 @@ def main():
         if mcts:evaluations['mcts']=mcts
         meta['mcts']=mcts.metadata if mcts else None
         (out/'config.json').write_text(json.dumps(meta,indent=2),encoding='utf-8')
-        starts=openings(rules,7,2,args.pairs,args.seed)
+        starts=openings(rules,n,k,args.pairs,args.seed)
         (out/'openings.json').write_text(json.dumps(starts),encoding='utf-8')
         for opponent in args.opponents:
             count=[0];timings={}
@@ -294,14 +294,14 @@ def main():
             results[opponent]=dict(seconds=seconds,statistics=stats(records,args.seed),resources=monitor.summary,search_timing=timings)
             all_records.extend(records)
             (out/'partial-results.json').write_text(json.dumps(results,indent=2),encoding='utf-8')
-            empty=[dict(pair=0,moves=[],state=rules.new(7,2)[0])]
+            empty=[dict(pair=0,moves=[],state=rules.new(n,k)[0])]
             sanity.extend(play_match(rules,evaluations,config,empty,opponent,args.seed,2,kind='empty_sanity'))
         (out/'empty-board.json').write_text(json.dumps(sanity,indent=2),encoding='utf-8')
-        verified=verify_records(rules,all_records+sanity,7,2,args.simulations,args.mcts_simulations,args.mcts_rollout_depth)
+        verified=verify_records(rules,all_records+sanity,n,k,args.simulations,args.mcts_simulations,args.mcts_rollout_depth)
     if before!=[model_digest(candidate),model_digest(initial)]:raise AssertionError('evaluation changed model state')
     for info in (trained,untrained):
         if sha(info['path'])!=info['sha256']:raise AssertionError('checkpoint changed during evaluation')
-    summary=dict(main_games=len(all_records),sanity_games=len(sanity),verified_games=verified,
+    summary=dict(board_size=n,k=k,main_games=len(all_records),sanity_games=len(sanity),verified_games=verified,
         matches=results,empty_board=sanity,simulations=args.simulations,mcts=meta['mcts'],
         seconds=time.perf_counter()-started,models_unchanged=True,checkpoints_unchanged=True)
     (out/'summary.json').write_text(json.dumps(summary,indent=2),encoding='utf-8')

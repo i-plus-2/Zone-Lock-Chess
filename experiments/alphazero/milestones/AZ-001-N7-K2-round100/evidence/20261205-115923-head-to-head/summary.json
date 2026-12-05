@@ -1,0 +1,639 @@
+{
+  "main_games": 200,
+  "sanity_games": 2,
+  "verified_games": 202,
+  "matches": {
+    "checkpoint": {
+      "seconds": 248.90099400000008,
+      "statistics": {
+        "overall": {
+          "games": 200,
+          "wins": 69,
+          "draws": 82,
+          "losses": 49,
+          "win_rate": 0.345,
+          "score_rate": 0.55
+        },
+        "as_black": {
+          "games": 100,
+          "wins": 32,
+          "draws": 37,
+          "losses": 31,
+          "win_rate": 0.32,
+          "score_rate": 0.505
+        },
+        "as_white": {
+          "games": 100,
+          "wins": 37,
+          "draws": 45,
+          "losses": 18,
+          "win_rate": 0.37,
+          "score_rate": 0.595
+        },
+        "pairs": 100,
+        "paired_score_bootstrap_95": [
+          0.5075,
+          0.5925
+        ],
+        "paired_score_hoeffding_95": [
+          0.4141898484259381,
+          0.685810151574062
+        ],
+        "bootstrap_replicates": 10000,
+        "bootstrap_seed": 20261207,
+        "unique_openings": 98,
+        "unique_games": 196,
+        "mean_moves": 30.24,
+        "mean_candidate_stone_margin": 0.16
+      },
+      "resources": {
+        "wall_seconds": 248.91298000000006,
+        "cpu_seconds": 253.953125,
+        "mean_cpu_cores": 1.0202486226310896,
+        "samples": 211,
+        "sampled_peak_rss_bytes": 1412988928,
+        "mean_gpu_util_percent": 4.009478672985782,
+        "max_gpu_util_percent": 6.0,
+        "mean_gpu_memory_mib": 231.4218009478673,
+        "max_gpu_memory_mib": 232.0,
+        "mean_gpu_power_w": 19.847345971563986,
+        "max_gpu_power_w": 25.31,
+        "mean_gpu_temperature_c": 52.654028436018955,
+        "max_gpu_temperature_c": 55.0,
+        "torch_peak_allocated_bytes": 41443328,
+        "torch_peak_reserved_bytes": 60817408
+      },
+      "search_timing": {
+        "candidate": {
+          "group_search_seconds": 123.88020550000192,
+          "decisions": 2823,
+          "simulations": 180672,
+          "engine_seconds": 0.0
+        },
+        "checkpoint": {
+          "group_search_seconds": 124.7521124000009,
+          "decisions": 2825,
+          "simulations": 180800,
+          "engine_seconds": 0.0
+        }
+      }
+    }
+  },
+  "empty_board": [
+    {
+      "kind": "empty_sanity",
+      "opponent": "checkpoint",
+      "pair": 0,
+      "candidate_side": 1,
+      "opening": [],
+      "moves": [
+        24,
+        26,
+        29,
+        10,
+        39,
+        37,
+        14,
+        1,
+        12,
+        41,
+        42,
+        16,
+        5,
+        44,
+        46,
+        20,
+        7,
+        18,
+        47,
+        33,
+        4,
+        34,
+        6,
+        27,
+        35,
+        2,
+        21,
+        9
+      ],
+      "decisions": [
+        {
+          "player": 1,
+          "actor": "candidate",
+          "action": 24,
+          "simulations": 64,
+          "selected_visits": 64
+        },
+        {
+          "player": 2,
+          "actor": "checkpoint",
+          "action": 26,
+          "simulations": 64,
+          "selected_visits": 8
+        },
+        {
+          "player": 1,
+          "actor": "candidate",
+          "action": 29,
+          "simulations": 64,
+          "selected_visits": 54
+        },
+        {
+          "player": 2,
+          "actor": "checkpoint",
+          "action": 10,
+          "simulations": 64,
+          "selected_visits": 11
+        },
+        {
+          "player": 1,
+          "actor": "candidate",
+          "action": 39,
+          "simulations": 64,
+          "selected_visits": 64
+        },
+        {
+          "player": 2,
+          "actor": "checkpoint",
+          "action": 37,
+          "simulations": 64,
+          "selected_visits": 20
+        },
+        {
+          "player": 1,
+          "actor": "candidate",
+          "action": 14,
+          "simulations": 64,
+          "selected_visits": 64
+        },
+        {
+          "player": 2,
+          "actor": "checkpoint",
+          "action": 1,
+          "simulations": 64,
+          "selected_visits": 14
+        },
+        {
+          "player": 1,
+          "actor": "candidate",
+          "action": 12,
+          "simulations": 64,
+          "selected_visits": 60
+        },
+        {
+          "player": 2,
+          "actor": "checkpoint",
+          "action": 41,
+          "simulations": 64,
+          "selected_visits": 41
+        },
+        {
+          "player": 1,
+          "actor": "candidate",
+          "action": 42,
+          "simulations": 64,
+          "selected_visits": 64
+        },
+        {
+          "player": 2,
+          "actor": "checkpoint",
+          "action": 16,
+          "simulations": 64,
+          "selected_visits": 38
+        },
+        {
+          "player": 1,
+          "actor": "candidate",
+          "action": 5,
+          "simulations": 64,
+          "selected_visits": 25
+        },
+        {
+          "player": 2,
+          "actor": "checkpoint",
+          "action": 44,
+          "simulations": 64,
+          "selected_visits": 16
+        },
+        {
+          "player": 1,
+          "actor": "candidate",
+          "action": 46,
+          "simulations": 64,
+          "selected_visits": 34
+        },
+        {
+          "player": 2,
+          "actor": "checkpoint",
+          "action": 20,
+          "simulations": 64,
+          "selected_visits": 40
+        },
+        {
+          "player": 1,
+          "actor": "candidate",
+          "action": 7,
+          "simulations": 64,
+          "selected_visits": 62
+        },
+        {
+          "player": 2,
+          "actor": "checkpoint",
+          "action": 18,
+          "simulations": 64,
+          "selected_visits": 21
+        },
+        {
+          "player": 1,
+          "actor": "candidate",
+          "action": 47,
+          "simulations": 64,
+          "selected_visits": 36
+        },
+        {
+          "player": 2,
+          "actor": "checkpoint",
+          "action": 33,
+          "simulations": 64,
+          "selected_visits": 43
+        },
+        {
+          "player": 1,
+          "actor": "candidate",
+          "action": 4,
+          "simulations": 64,
+          "selected_visits": 63
+        },
+        {
+          "player": 2,
+          "actor": "checkpoint",
+          "action": 34,
+          "simulations": 64,
+          "selected_visits": 19
+        },
+        {
+          "player": 1,
+          "actor": "candidate",
+          "action": 6,
+          "simulations": 64,
+          "selected_visits": 48
+        },
+        {
+          "player": 2,
+          "actor": "checkpoint",
+          "action": 27,
+          "simulations": 64,
+          "selected_visits": 26
+        },
+        {
+          "player": 1,
+          "actor": "candidate",
+          "action": 35,
+          "simulations": 64,
+          "selected_visits": 17
+        },
+        {
+          "player": 2,
+          "actor": "checkpoint",
+          "action": 2,
+          "simulations": 64,
+          "selected_visits": 34
+        },
+        {
+          "player": 1,
+          "actor": "candidate",
+          "action": 21,
+          "simulations": 64,
+          "selected_visits": 18
+        },
+        {
+          "player": 2,
+          "actor": "checkpoint",
+          "action": 9,
+          "simulations": 64,
+          "selected_visits": 64
+        }
+      ],
+      "rng_seed": [
+        20261207,
+        1,
+        0,
+        1,
+        3
+      ],
+      "winner": 1,
+      "difference": 3,
+      "candidate_score": 1.0,
+      "final_state": {
+        "n": 7,
+        "k": 2,
+        "side": 1,
+        "result": "black_win",
+        "black": "216091370475760",
+        "white": "19954620761606",
+        "dead": "326903962183945",
+        "adjBlack": "542995332659705",
+        "adjWhite": "346858582683407",
+        "legal": [],
+        "difference": 3,
+        "winner": 1
+      }
+    },
+    {
+      "kind": "empty_sanity",
+      "opponent": "checkpoint",
+      "pair": 0,
+      "candidate_side": 2,
+      "opening": [],
+      "moves": [
+        24,
+        10,
+        39,
+        19,
+        29,
+        37,
+        14,
+        34,
+        1,
+        47,
+        5,
+        35,
+        16,
+        44,
+        4,
+        13,
+        25,
+        33,
+        0,
+        48,
+        2,
+        42,
+        7,
+        20,
+        15,
+        41,
+        21,
+        27,
+        8,
+        43,
+        23,
+        45
+      ],
+      "decisions": [
+        {
+          "player": 1,
+          "actor": "checkpoint",
+          "action": 24,
+          "simulations": 64,
+          "selected_visits": 64
+        },
+        {
+          "player": 2,
+          "actor": "candidate",
+          "action": 10,
+          "simulations": 64,
+          "selected_visits": 8
+        },
+        {
+          "player": 1,
+          "actor": "checkpoint",
+          "action": 39,
+          "simulations": 64,
+          "selected_visits": 48
+        },
+        {
+          "player": 2,
+          "actor": "candidate",
+          "action": 19,
+          "simulations": 64,
+          "selected_visits": 30
+        },
+        {
+          "player": 1,
+          "actor": "checkpoint",
+          "action": 29,
+          "simulations": 64,
+          "selected_visits": 62
+        },
+        {
+          "player": 2,
+          "actor": "candidate",
+          "action": 37,
+          "simulations": 64,
+          "selected_visits": 50
+        },
+        {
+          "player": 1,
+          "actor": "checkpoint",
+          "action": 14,
+          "simulations": 64,
+          "selected_visits": 62
+        },
+        {
+          "player": 2,
+          "actor": "candidate",
+          "action": 34,
+          "simulations": 64,
+          "selected_visits": 55
+        },
+        {
+          "player": 1,
+          "actor": "checkpoint",
+          "action": 1,
+          "simulations": 64,
+          "selected_visits": 64
+        },
+        {
+          "player": 2,
+          "actor": "candidate",
+          "action": 47,
+          "simulations": 64,
+          "selected_visits": 62
+        },
+        {
+          "player": 1,
+          "actor": "checkpoint",
+          "action": 5,
+          "simulations": 64,
+          "selected_visits": 41
+        },
+        {
+          "player": 2,
+          "actor": "candidate",
+          "action": 35,
+          "simulations": 64,
+          "selected_visits": 56
+        },
+        {
+          "player": 1,
+          "actor": "checkpoint",
+          "action": 16,
+          "simulations": 64,
+          "selected_visits": 52
+        },
+        {
+          "player": 2,
+          "actor": "candidate",
+          "action": 44,
+          "simulations": 64,
+          "selected_visits": 64
+        },
+        {
+          "player": 1,
+          "actor": "checkpoint",
+          "action": 4,
+          "simulations": 64,
+          "selected_visits": 40
+        },
+        {
+          "player": 2,
+          "actor": "candidate",
+          "action": 13,
+          "simulations": 64,
+          "selected_visits": 64
+        },
+        {
+          "player": 1,
+          "actor": "checkpoint",
+          "action": 25,
+          "simulations": 64,
+          "selected_visits": 62
+        },
+        {
+          "player": 2,
+          "actor": "candidate",
+          "action": 33,
+          "simulations": 64,
+          "selected_visits": 63
+        },
+        {
+          "player": 1,
+          "actor": "checkpoint",
+          "action": 0,
+          "simulations": 64,
+          "selected_visits": 25
+        },
+        {
+          "player": 2,
+          "actor": "candidate",
+          "action": 48,
+          "simulations": 64,
+          "selected_visits": 30
+        },
+        {
+          "player": 1,
+          "actor": "checkpoint",
+          "action": 2,
+          "simulations": 64,
+          "selected_visits": 14
+        },
+        {
+          "player": 2,
+          "actor": "candidate",
+          "action": 42,
+          "simulations": 64,
+          "selected_visits": 20
+        },
+        {
+          "player": 1,
+          "actor": "checkpoint",
+          "action": 7,
+          "simulations": 64,
+          "selected_visits": 19
+        },
+        {
+          "player": 2,
+          "actor": "candidate",
+          "action": 20,
+          "simulations": 64,
+          "selected_visits": 17
+        },
+        {
+          "player": 1,
+          "actor": "checkpoint",
+          "action": 15,
+          "simulations": 64,
+          "selected_visits": 16
+        },
+        {
+          "player": 2,
+          "actor": "candidate",
+          "action": 41,
+          "simulations": 64,
+          "selected_visits": 21
+        },
+        {
+          "player": 1,
+          "actor": "checkpoint",
+          "action": 21,
+          "simulations": 64,
+          "selected_visits": 14
+        },
+        {
+          "player": 2,
+          "actor": "candidate",
+          "action": 27,
+          "simulations": 64,
+          "selected_visits": 31
+        },
+        {
+          "player": 1,
+          "actor": "checkpoint",
+          "action": 8,
+          "simulations": 64,
+          "selected_visits": 23
+        },
+        {
+          "player": 2,
+          "actor": "candidate",
+          "action": 43,
+          "simulations": 64,
+          "selected_visits": 34
+        },
+        {
+          "player": 1,
+          "actor": "checkpoint",
+          "action": 23,
+          "simulations": 64,
+          "selected_visits": 22
+        },
+        {
+          "player": 2,
+          "actor": "candidate",
+          "action": 45,
+          "simulations": 64,
+          "selected_visits": 64
+        }
+      ],
+      "rng_seed": [
+        20261207,
+        1,
+        0,
+        2,
+        3
+      ],
+      "winner": 0,
+      "difference": 2,
+      "candidate_score": 0.5,
+      "final_state": {
+        "n": 7,
+        "k": 2,
+        "side": 1,
+        "result": "draw",
+        "black": "552505295287",
+        "white": "490579890283520",
+        "dead": "71817557842504",
+        "adjBlack": "71820307323903",
+        "adjWhite": "562397448125000",
+        "legal": [],
+        "difference": 2,
+        "winner": 0
+      }
+    }
+  ],
+  "simulations": 64,
+  "mcts": null,
+  "seconds": 280.45602959999997,
+  "models_unchanged": true,
+  "checkpoints_unchanged": true
+}
