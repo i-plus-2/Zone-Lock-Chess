@@ -1,6 +1,0 @@
-{
-  "source_commit": "b4bc15a1e31ca13c30b53dad43c45c8abc78638d",
-  "source_path": "game/chess-engine.js",
-  "sha256": "9cf43d5f6ec5abd08375c733e962504bcdacf28b524e66543bfb8070a578876f",
-  "note": "Unmodified existing K-threshold research engine; copied without switching branches."
-}

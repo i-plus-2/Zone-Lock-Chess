@@ -13,3 +13,5 @@ research/
 experiments/alphazero/runs/
 __pycache__/
 *.pyc
+experiments/alphazero/branches/
+experiments/alphazero/milestones/
