@@ -1,10 +1,8 @@
 # AZ-001：初始化、预实验与训练
 
-本机实测数据、资源占用、预算估算和未解决问题见 [2026-12-02 预实验报告](reports/20261202-local-preexperiment.md)。
-
 完成pilot后，使用独立的[棋力评估入口](../evaluation/README.md)对比最终模型、初始模型和随机策略；评估不更新模型，也不改变本目录训练源码的checkpoint摘要。
 
-本目录在现有网页/MCTS 代码之外增加训练入口。默认命令只跑 smoke；完整 pilot 必须显式使用 `--mode train`。运行结果存到 `experiments/alphazero/runs/`，每次新建目录，不覆盖旧结果。原 `docs/`、`research/`、其他分支和游戏网页保持原样。
+本目录在现有网页/MCTS 代码之外增加训练入口。默认命令只跑 smoke；完整 pilot 必须显式使用 `--mode train`。运行结果存到 `experiments/alphazero/runs/`，每次新建目录，不覆盖旧结果。课程资料保存在本地 `lesson/`。
 
 ## 规则来源与核验
 
@@ -26,7 +24,15 @@ PUCT 的节点 W/Q 使用该节点行动方视角，父节点选择时取 −Q(c
 
 经验池保存未经增强的 uint8 平面、float32 策略、布尔 mask 和 WDL；采样时对三者同步执行随机 D4 变换，不将经验池膨胀 8 倍。batch128 在数据量不足时有放回抽样，保证 smoke 可以更新。
 
-本机先测 `parallel_games=8`，再测16、32；32局批量的 GPU 吞吐最好，因此将默认改为 **32**，用户指定的其他 pilot 参数保持不变。一个 Python 调度进程＋一个长期运行的 Node 规则进程，每次把多个独立对局的搜索叶子合并推理。当前没有多个规则 worker，也没有推理缓存。CPU 核数需求只代表此实现，不能解释为未来多进程版本的上限。GPU 模式使用 `torch_threads=1`；`az001-cpu.json` 提供4线程、32局批量的纯 CPU 对照。
+本机先测 `parallel_games=8`，再测16、32；32局批量的 GPU 吞吐最好，因此将默认改为 **32**，用户指定的其他 pilot 参数保持不变。一个 Python 调度进程＋一个长期运行的 Node 规则进程，每次把多个独立对局的搜索叶子合并推理。当前没有多个规则 worker，也没有推理缓存。CPU 核数需求只代表此实现，不能解释为未来多进程版本的上限。默认使用 `torch_threads=1`。旧的四线程 CPU 对照配置随对应的基准运行归档。
+
+## 配置与实验资料
+
+| 位置 | 用途 |
+|---|---|
+| `alphazero/configs/az001.json` | 默认 20 轮训练配置。 |
+| `analysis/local/`、`experiments/alphazero/audits/local/` | 分别保存本地实验脚本和报告、审计数据，由 Git 忽略。 |
+| `experiments/alphazero/{runs,branches,milestones}/` | 保存原始训练与评估、实验分支和模型归档，包含相应运行配置，由 Git 忽略。 |
 
 ## 安装
 
@@ -48,7 +54,7 @@ Linux 使用 `python3 -m venv .venv-az`，后续将 Python 路径替换为 `.ven
 .\.venv-az\Scripts\python.exe -m alphazero.benchmark --suite all
 # 单独比较较大的批量：
 .\.venv-az\Scripts\python.exe -m alphazero.benchmark --suite selfplay --device cuda --parallel 32
-.\.venv-az\Scripts\python.exe -m alphazero.benchmark --suite selfplay --device cpu --parallel 32 --config alphazero/configs/az001-cpu.json
+.\.venv-az\Scripts\python.exe -m alphazero.benchmark --suite selfplay --device cpu --parallel 32
 # GPU 梯度更新微基准每种棋盘测100次更新（另有10次预热）：
 .\.venv-az\Scripts\python.exe -m alphazero.benchmark --suite micro --device cuda
 ```

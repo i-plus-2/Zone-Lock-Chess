@@ -76,7 +76,14 @@ MCTS源码来自 `b4bc15a1e31ca13c30b53dad43c45c8abc78638d:game/ai-engine.js`，
 - `games-random.jsonl`、`games-initial.jsonl`：每局完成即写入的完整棋谱、行动者、搜索预算和结果。
 - `empty-board.json`：4局空盘核对。
 - `resources-*.jsonl`：资源采样。
-- `partial-results.json`：已完成对手的统计；中断后保留已产生的数据，但本入口暂不支持中途续评。
+- `partial-results.json`：已完成对手的统计。续评以已保存的逐局棋谱为准。
 - `summary.json`、`report.md`：只有全部对局完成、逐局重放验证通过、模型和checkpoint摘要保持不变后才写出。
+
+## 神经网络搜索预算与断点续评
+
+- `--simulations` 设置候选模型的每步搜索预算。`--opponent-simulations` 可单独指定初始模型或 checkpoint 对手的预算，缺省时两方相同。传统 MCTS 预算由 `--mcts-simulations` 控制。
+- 默认以最小行动编号打破访问数并列。`--candidate-tie-break prior` 可让候选模型先比较策略先验，再比较行动编号。
+- 评估中断后，可用原参数重新运行并追加 `--output <原输出目录> --resume-output`。续评会回放核验已有棋谱，只补齐缺少的对局，并重新执行空棋盘核对。
+- 每次续评的源码摘要和资源记录保存在独立的 `resume-*/` 目录。若棋谱最后一条写入不完整，残片也保存在这次续评目录。最终统计覆盖全部对局，续评的资源记录覆盖当次运行。
 
 测试：`.\.venv-az\Scripts\python.exe -m unittest discover -s evaluation/tests -v`。

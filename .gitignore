@@ -7,11 +7,14 @@
 # 文档
 docs/
 research/
+lesson/
 
 # Isolated AlphaZero environment and generated experiment artifacts
 .venv-az/
-experiments/alphazero/runs/
+experiments/
 __pycache__/
 *.pyc
-experiments/alphazero/branches/
-experiments/alphazero/milestones/
+
+# Local agent instructions and experiment materials
+AGENTS.md
+analysis/

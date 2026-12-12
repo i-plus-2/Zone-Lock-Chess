@@ -1,10 +1,12 @@
 """Paired-color evaluation of a trained AlphaZero checkpoint. No optimization."""
 import argparse
-from contextlib import nullcontext
+from contextlib import contextmanager, nullcontext
 import hashlib
 import json
 import math
+import os
 from pathlib import Path
+import tempfile
 import time
 import numpy as np
 import torch
@@ -36,6 +38,39 @@ def model_digest(model):
         h.update(name.encode());h.update(tensor.detach().cpu().contiguous().numpy().tobytes())
     return h.hexdigest()
 
+
+@contextmanager
+def evaluation_lock(out):
+    # The OS releases the lock even if the process is interrupted.
+    with (out / '.evaluation.lock').open('a+b') as lock:
+        lock.seek(0)
+        try:
+            if os.name == 'nt':
+                import msvcrt
+                msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as error:
+            raise RuntimeError(f'Cannot lock evaluation output: {out}') from error
+        yield
+
+
+def saved_games(path):
+    """Return complete games and any unterminated suffix of the log."""
+    if not path.exists():
+        return [], 0, b''
+    data = path.read_bytes()
+    last_complete = data.rfind(b'\n') + 1
+    rows = [json.loads(line) for line in data[:last_complete].splitlines()]
+    tail = data[last_complete:]
+    if tail:
+        try:
+            rows.append(json.loads(tail))
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            return rows, last_complete, tail
+    return rows, len(data), tail
+
 def openings(rules,n,k,pairs,seed,plies=2):
     """IID sequential-uniform legal openings, with replacement, shared by all matches."""
     rng=np.random.default_rng(np.random.SeedSequence([seed,100]))
@@ -54,16 +89,20 @@ def actor_for(candidate_side,side,opponent):
 def result_score(winner,candidate_side):
     return 0.5 if winner==0 else float(winner==candidate_side)
 
-def max_visit_action(root,simulations):
+def max_visit_action(root,simulations,tie_break="index"):
     if root.visits!=simulations or sum(c.visits for c in root.children.values())!=simulations:
         raise AssertionError('fresh-root simulation budget mismatch')
+    if tie_break=='prior':
+        return min(root.children,key=lambda a:(-root.children[a].visits,-root.children[a].prior,a))
     # Deterministic tie-break: lowest row-major action among maximum visits.
     return min(root.children,key=lambda a:(-root.children[a].visits,a))
 
-def play_match(rules,evaluators,config,starts,opponent,seed,parallel,emit=None,kind='paired',timings=None):
+def play_match(rules,evaluators,config,starts,opponent,seed,parallel,emit=None,kind='paired',timings=None,skip_keys=None):
     pending=[]
     for opening in starts:
         for color in (1,2):
+            if skip_keys and (opening['pair'],color) in skip_keys:
+                continue
             game_seed=[seed,0 if kind=='paired' else 1,opening['pair'],color,
                        {'random':0,'initial':1,'mcts':2,'checkpoint':3}[opponent]]
             pending.append(dict(pair=opening['pair'],candidate_side=color,state=opening['state'],
@@ -91,9 +130,14 @@ def play_match(rules,evaluators,config,starts,opponent,seed,parallel,emit=None,k
             else:
                 # Fresh independent trees: never reuse another network's priors/values.
                 roots=[Node(g['state']) for g in group]
-                search(roots,rules,evaluators[actor],config,unused_rng,noise=False)
+                budget=config.get('opponent_simulations',config['simulations']) if actor!='candidate' else config['simulations']
+                actor_config=dict(config,simulations=budget)
+                search(roots,rules,evaluators[actor],actor_config,unused_rng,noise=False)
                 for g,r in zip(group,roots):
-                    a=max_visit_action(r,config['simulations'])
+                    if actor=='candidate' and config.get('candidate_tie_break')=='prior':
+                        a=max_visit_action(r,budget,'prior')
+                    else:
+                        a=max_visit_action(r,budget)
                     actions[id(g)]=(a,r.visits,r.children[a].visits)
             if timings is not None:
                 t=timings.setdefault(actor,dict(group_search_seconds=0.,decisions=0,simulations=0,engine_seconds=0.))
@@ -154,7 +198,7 @@ def stats(rows,seed=20261202):
         mean_moves=float(np.mean([len(r['moves']) for r in rows])),
         mean_candidate_stone_margin=float(np.mean([r['difference']*(1 if r['candidate_side']==1 else -1) for r in rows])))
 
-def verify_records(rules,rows,n,k,simulations,mcts_simulations=None,mcts_depth='full'):
+def verify_records(rules,rows,n,k,simulations,mcts_simulations=None,mcts_depth='full',opponent_simulations=None):
     states=rules.new(n,k,len(rows))
     for r in rows:
         assert r['moves'][:len(r['opening'])]==r['opening']
@@ -170,7 +214,8 @@ def verify_records(rules,rows,n,k,simulations,mcts_simulations=None,mcts_depth='
                 if mcts_depth=='full' or int(mcts_depth)>=n*n:assert info['truncated_evaluations']==0
                 assert d['selected_visits']==0 if info['forced_move'] else d['selected_visits']>0
             else:
-                assert d['simulations']==(0 if d['actor']=='random' else simulations)
+                budget=simulations if d['actor']=='candidate' or opponent_simulations is None else opponent_simulations
+                assert d['simulations']==(0 if d['actor']=='random' else budget)
                 assert d['selected_visits']>0 if d['actor']!='random' else d['selected_visits']==0
     for turn in range(max(len(r['moves']) for r in rows)):
         indices=[i for i,r in enumerate(rows) if turn<len(r['moves'])]
@@ -188,9 +233,11 @@ def verify_records(rules,rows,n,k,simulations,mcts_simulations=None,mcts_depth='
     return len(rows)
 
 def report(out,summary):
+    tie_rule = ('候选模型并列时按先验概率、最小行动编号依次选择'
+                if summary.get('candidate_tie_break') == 'prior' else '并列取最小行动编号')
     lines=['# AlphaZero 棋力评估','',
         f"主评估 {summary['main_games']} 局；空棋盘核对 {summary['sanity_games']} 局（单独报告）。",
-        f"N={summary['board_size']}、K={summary['k']}；模型每步 {summary['simulations']} 次模拟，关闭根噪声，按最大访问数落子，并列取最小行动编号；每步新建树。",'',
+        f"N={summary['board_size']}、K={summary['k']}。候选模型每步 {summary['simulations']} 次模拟，关闭根噪声，按最大访问数落子，{tie_rule}。每步新建树。",'',
         '100个（或命令指定数量的）独立随机合法两手开局，每个开局交换模型颜色各下一局；各对手共用开局集。开局按合法落点逐步均匀抽样、有放回，允许偶然重复。',
         '结论针对该开局分布，不等同于空棋盘最优策略、棋盘公平性或理论不败证明。',
         '初始模型与候选模型搜索预算相同；随机对手在合法动作中均匀采样，不做搜索。','','| 对手 | 执色 | 胜/平/负 | 得分率 |',
@@ -225,6 +272,8 @@ def main():
     parser.add_argument('--iteration',type=int,default=20)
     parser.add_argument('--pairs',type=int,default=100)
     parser.add_argument('--simulations',type=int,default=64)
+    parser.add_argument('--candidate-tie-break',choices=['index','prior'],default='index')
+    parser.add_argument('--opponent-simulations',type=int,help='Search budget for the neural network opponent')
     parser.add_argument('--parallel',type=int,default=32)
     parser.add_argument('--seed',type=int,default=20261203)
     parser.add_argument('--device',choices=['auto','cpu','cuda'],default='auto')
@@ -239,32 +288,57 @@ def main():
     parser.add_argument('--mcts-rollout-candidates',type=int,default=12)
     parser.add_argument('--mcts-visit-threshold',type=float,default=.8)
     parser.add_argument('--output',type=Path)
+    parser.add_argument('--resume-output',action='store_true',help='Append only missing games to an existing evaluation')
     args=parser.parse_args()
     if min(args.pairs,args.simulations,args.parallel,args.iteration,args.mcts_simulations)<1:parser.error('counts must be positive')
     if len(set(args.opponents))!=len(args.opponents):parser.error('duplicate opponents')
     if 'checkpoint' in args.opponents or args.opponent_checkpoint:
         if args.opponents!=['checkpoint'] or not args.opponent_checkpoint:
             parser.error('--opponents checkpoint requires --opponent-checkpoint and a single opponent')
+    if args.opponent_simulations is not None:
+        if args.opponent_simulations<1 or not any(op in args.opponents for op in ['initial','checkpoint']):
+            parser.error('--opponent-simulations requires a neural network opponent and positive budget')
     started=time.perf_counter()
     training_config=json.loads((args.run/'config.json').read_text())
     validate(training_config)
-    n, k = training_config['board_size'], training_config['k']
     config=dict(training_config,device=args.device,seed=args.seed,root_noise=0.,temperature_moves=0,
                 reuse_tree=False,simulations=args.simulations)
+    if args.opponent_simulations is not None:
+        config['opponent_simulations']=args.opponent_simulations
+    if args.candidate_tie_break=='prior':
+        config['candidate_tie_break']='prior'
     device,_=configure(config)
     candidate,trained=load_model(args.run/'checkpoints'/f'iteration-{args.iteration:03d}.pt',device)
     initial,untrained=load_model(args.opponent_checkpoint or args.initial_checkpoint or args.run/'checkpoints/initial.pt',device)
     if trained['iteration']!=args.iteration or (not args.opponent_checkpoint and untrained['iteration']!=0):raise ValueError('incorrect checkpoint iteration')
     for key in ('board_size','k','channels','blocks','value_target','seed'):
         if trained['config'][key]!=untrained['config'][key]:raise ValueError('checkpoint configuration mismatch: '+key)
+    if args.resume_output:
+        if not args.output or not (args.output/'config.json').exists():
+            parser.error('--resume-output requires an existing --output directory')
+        out=args.output
+    else:
+        out=output_dir('head-to-head' if args.opponent_checkpoint else 'evaluation',args.output)
+    with evaluation_lock(out):
+        if (out/'summary.json').exists():
+            parser.error('evaluation is already complete')
+        evaluate(args,out,config,device,candidate,initial,trained,untrained,started)
+
+
+def evaluate(args,out,config,device,candidate,initial,trained,untrained,started):
     before=[model_digest(candidate),model_digest(initial)]
-    out=output_dir('head-to-head' if args.opponent_checkpoint else 'evaluation',args.output);print('Output:',out,flush=True)
+    n,k=config['board_size'],config['k']
+    print('Output:',out,flush=True)
     meta=dict(candidate=trained,initial=untrained,seed=args.seed,pairs=args.pairs,opponents=args.opponents,
         simulations=args.simulations,parallel=args.parallel,device=device,opening_plies=2,
         root_noise=0,temperature=0,reuse_tree=False,tie_break='minimum row-major action',
         evaluation_sources={p.relative_to(ROOT).as_posix():sha(p) for p in (ROOT/'evaluation').rglob('*')
                             if p.suffix in ('.py','.mjs','.js','.json')})
-    (out/'environment.json').write_text(json.dumps(environment(),indent=2),encoding='utf-8')
+    if args.opponent_simulations is not None:
+        meta['opponent_simulations']=args.opponent_simulations
+    if args.candidate_tie_break=='prior':
+        meta['candidate_tie_break']='highest prior among maximum visits, then minimum index'
+        meta['opponent_tie_break']='minimum index among maximum visits'
     evaluations={'candidate':Evaluator(candidate,device),'initial':Evaluator(initial,device)}
     if args.opponent_checkpoint:
         evaluations['checkpoint']=evaluations.pop('initial')
@@ -277,34 +351,66 @@ def main():
     with backend as mcts, Rules() as rules:
         if mcts:evaluations['mcts']=mcts
         meta['mcts']=mcts.metadata if mcts else None
-        (out/'config.json').write_text(json.dumps(meta,indent=2),encoding='utf-8')
         starts=openings(rules,n,k,args.pairs,args.seed)
-        (out/'openings.json').write_text(json.dumps(starts),encoding='utf-8')
+        if args.resume_output:
+            previous=json.loads((out/'config.json').read_text(encoding='utf-8'))
+            comparable=lambda d: {k:v for k,v in d.items() if k!='evaluation_sources'}
+            if comparable(previous)!=comparable(meta):
+                raise ValueError('resume evaluation configuration or checkpoint differs')
+            if json.loads((out/'openings.json').read_text(encoding='utf-8'))!=starts:
+                raise ValueError('saved openings differ from the evaluation configuration')
+            attempt = Path(tempfile.mkdtemp(prefix='resume-',dir=out))
+            (attempt/'sources.json').write_text(json.dumps(meta['evaluation_sources'],indent=2),encoding='utf-8')
+        else:
+            attempt = out
+            (out/'config.json').write_text(json.dumps(meta,indent=2),encoding='utf-8')
+            (out/'openings.json').write_text(json.dumps(starts),encoding='utf-8')
+        (attempt/'environment.json').write_text(json.dumps(environment(),indent=2),encoding='utf-8')
         for opponent in args.opponents:
-            count=[0];timings={}
-            with (out/f'games-{opponent}.jsonl').open('x',encoding='utf-8') as f:
+            game_file=out/f'games-{opponent}.jsonl'
+            existing, valid_end, tail = saved_games(game_file) if args.resume_output else ([],0,b'')
+            keys={(r['pair'],r['candidate_side']) for r in existing}
+            if len(keys)!=len(existing) or not all(
+                0<=r['pair']<args.pairs and r['candidate_side'] in (1,2)
+                and r['opponent']==opponent and r['opening']==starts[r['pair']]['moves'] for r in existing
+            ):
+                raise ValueError(f'saved game keys or openings differ: {game_file}')
+            if existing:
+                verify_records(rules,existing,n,k,args.simulations,args.mcts_simulations,args.mcts_rollout_depth,args.opponent_simulations)
+            if tail:
+                with game_file.open('r+b') as game_log:
+                    if valid_end < game_log.seek(0,2):
+                        (attempt/f'{game_file.name}.incomplete-tail').write_bytes(tail)
+                        game_log.truncate(valid_end)
+                    else:
+                        game_log.write(b'\n')
+            count=[len(existing)];timings={}
+            with game_file.open('a' if args.resume_output else 'x',encoding='utf-8') as f:
                 def emit(row):
                     f.write(json.dumps(row)+'\n');f.flush();count[0]+=1
                     if count[0]%16==0 or count[0]==2*args.pairs:
                         print(f'{opponent}: {count[0]}/{2*args.pairs} games',flush=True)
-                with Monitor(out/f'resources-{opponent}.jsonl',device) as monitor:
+                with Monitor(attempt/f'resources-{opponent}.jsonl',device) as monitor:
                     t=time.perf_counter()
-                    records=play_match(rules,evaluations,config,starts,opponent,args.seed,args.parallel,emit,timings=timings)
+                    records=play_match(rules,evaluations,config,starts,opponent,args.seed,args.parallel,emit,timings=timings,skip_keys=keys)
+                    records=sorted(existing+records,key=lambda r:(r['pair'],r['candidate_side']))
                     seconds=time.perf_counter()-t
-            results[opponent]=dict(seconds=seconds,statistics=stats(records,args.seed),resources=monitor.summary,search_timing=timings)
+            results[opponent]=dict(seconds=seconds,statistics=stats(records,args.seed),resources=monitor.summary,search_timing=timings,resumed_games=len(existing),
+                timing_scope='remaining games this invocation' if args.resume_output else 'all main games')
             all_records.extend(records)
             (out/'partial-results.json').write_text(json.dumps(results,indent=2),encoding='utf-8')
             empty=[dict(pair=0,moves=[],state=rules.new(n,k)[0])]
             sanity.extend(play_match(rules,evaluations,config,empty,opponent,args.seed,2,kind='empty_sanity'))
         (out/'empty-board.json').write_text(json.dumps(sanity,indent=2),encoding='utf-8')
-        verified=verify_records(rules,all_records+sanity,n,k,args.simulations,args.mcts_simulations,args.mcts_rollout_depth)
+        verified=verify_records(rules,all_records+sanity,n,k,args.simulations,args.mcts_simulations,args.mcts_rollout_depth,args.opponent_simulations)
     if before!=[model_digest(candidate),model_digest(initial)]:raise AssertionError('evaluation changed model state')
     for info in (trained,untrained):
         if sha(info['path'])!=info['sha256']:raise AssertionError('checkpoint changed during evaluation')
     summary=dict(board_size=n,k=k,main_games=len(all_records),sanity_games=len(sanity),verified_games=verified,
-        matches=results,empty_board=sanity,simulations=args.simulations,mcts=meta['mcts'],
+        matches=results,empty_board=sanity,simulations=args.simulations,
+        opponent_simulations=args.opponent_simulations or args.simulations,
+        candidate_tie_break=args.candidate_tie_break,mcts=meta['mcts'],
         seconds=time.perf_counter()-started,models_unchanged=True,checkpoints_unchanged=True)
-    (out/'summary.json').write_text(json.dumps(summary,indent=2),encoding='utf-8')
     if args.opponent_checkpoint:
         result=results['checkpoint']['statistics']
         score=result['overall']
@@ -313,11 +419,23 @@ def main():
                f"Results from round {trained['iteration']}'s perspective.",
                f"W/D/L: {score['wins']}/{score['draws']}/{score['losses']}. Score: {score['score_rate']:.2%}.",
                f"Paired bootstrap 95% interval: {low:.2%} to {high:.2%}.",
-               f"{args.pairs} opening pairs, seed {args.seed}, {args.simulations} simulations per move for both models.",
+               f"{args.pairs} opening pairs, seed {args.seed}; candidate {args.simulations}, opponent {args.opponent_simulations or args.simulations} simulations per move.",
                f"{verified} games replay-verified, including two separate empty-board checks."]
         (out/'report.md').write_text('\n\n'.join(lines)+'\n',encoding='utf-8')
     else:
         report(out,summary)
+    if args.opponent_simulations is not None:
+        with (out/'report.md').open('a',encoding='utf-8') as f:
+            f.write(f'\nCandidate search budget: {args.simulations}; neural opponent budget: {args.opponent_simulations}.\n')
+    if args.opponent_checkpoint and args.candidate_tie_break=='prior':
+        with (out/'report.md').open('a',encoding='utf-8') as f:
+            f.write('\nCandidate ties: highest prior, then minimum index. Opponent ties: minimum index.\n')
+    if args.resume_output:
+        with (out/'report.md').open('a',encoding='utf-8') as f:
+            f.write('\nResumed evaluation. Statistics include all saved games. Time and resource measurements cover this invocation only.\n')
+    pending_summary=attempt/'summary.json.tmp'
+    pending_summary.write_text(json.dumps(summary,indent=2),encoding='utf-8')
+    pending_summary.replace(out/'summary.json')
     print(json.dumps({name:r['statistics'] for name,r in results.items()}),flush=True)
     print('Verified all games; models/checkpoints unchanged. Report:',out/'report.md',flush=True)
 

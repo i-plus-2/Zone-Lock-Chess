@@ -1,11 +1,14 @@
 import copy
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 import numpy as np
 from alphazero.game import Rules, mask
 from alphazero.search import Node, search
 from alphazero.train import load_config
-from evaluation.az001 import (openings,play_match,stats,verify_records,
+from evaluation.az001 import (openings,play_match,saved_games,stats,verify_records,
                               actor_for,result_score,max_visit_action)
 
 class FakeEvaluator:
@@ -31,7 +34,38 @@ class EvaluationTests(unittest.TestCase):
         root.children={3:Node(None),1:Node(None)}
         for child in root.children.values():child.visits=2
         self.assertEqual(max_visit_action(root,4),1)
+        root.children[1].prior = 0.25
+        root.children[3].prior = 0.75
+        self.assertEqual(max_visit_action(root,4,'prior'),3)
         with self.assertRaises(AssertionError):max_visit_action(root,5)
+
+    def test_resume_distinguishes_partial_tail_from_corrupt_complete_line(self):
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / 'games.jsonl'
+            complete = b'{"pair": 0}\r\n'
+            tail = b'{"pair":'
+            path.write_bytes(complete + tail)
+            self.assertEqual(saved_games(path), ([{'pair': 0}], len(complete), tail))
+
+            valid_tail = b'{"pair": 1}'
+            path.write_bytes(complete + valid_tail)
+            self.assertEqual(saved_games(path),
+                             ([{'pair': 0}, {'pair': 1}], len(complete + valid_tail), valid_tail))
+
+            path.write_bytes(complete + tail + b'\n')
+            with self.assertRaises(json.JSONDecodeError):
+                saved_games(path)
+
+    def test_resume_skips_saved_game_and_checks_neural_budgets(self):
+        config = dict(load_config(), simulations=4, opponent_simulations=7,
+                      candidate_tie_break='prior')
+        evaluators = {'candidate': FakeEvaluator(), 'initial': FakeEvaluator(True)}
+        with Rules() as rules:
+            starts = openings(rules,3,2,2,31)
+            rows = play_match(rules,evaluators,config,starts,'initial',77,4)
+            rest = play_match(rules,evaluators,config,starts,'initial',77,4,skip_keys={(0,1)})
+            self.assertEqual(rest, rows[1:])
+            self.assertEqual(verify_records(rules,rows,3,2,4,opponent_simulations=7),4)
 
     def test_paired_statistics(self):
         rows=[dict(pair=i//2,candidate_side=i%2+1,candidate_score=s,
