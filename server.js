@@ -1,6 +1,7 @@
 const http = require("http");
 const fs = require("fs");
 const path = require("path");
+const { BOARD_SIZES, DEFAULT_BOARD_SIZE, isLegalMove, replayMoves } = require("./rules.js");
 
 const DEFAULT_PORT = 3000;
 const ROOM_CODE_LENGTH = 6;
@@ -85,11 +86,12 @@ function resetRoom(room) {
 function undoLastMove(room) {
     if (room.moveHistory.length === 0) return;
 
-    const lastMove = room.moveHistory.pop();
-    room.board[lastMove.row][lastMove.col] = 0;
-    room.currentPlayer = lastMove.player;
-    room.gameOver = false;
-    room.winner = null;
+    room.moveHistory.pop();
+    const position = replayMoves(room.boardSize, room.moveHistory);
+    room.board = position.board;
+    room.currentPlayer = position.currentPlayer;
+    room.gameOver = position.gameOver;
+    room.winner = position.winner;
 }
 
 function getRoomState(room, playerId) {
@@ -125,51 +127,6 @@ function getRoomState(room, playerId) {
     };
 }
 
-function isLegalMove(room, row, col, player) {
-    if (room.gameOver) return false;
-    if (room.board[row][col] !== 0) return false;
-
-    const opponent = player === 1 ? 2 : 1;
-    const DIRECTIONS = [
-        [-1, 0],
-        [1, 0],
-        [0, -1],
-        [0, 1]
-    ];
-
-    for (const [dr, dc] of DIRECTIONS) {
-        const nr = row + dr;
-        const nc = col + dc;
-        if (nr >= 0 && nr < room.boardSize && nc >= 0 && nc < room.boardSize) {
-            if (room.board[nr][nc] === opponent) {
-                return false;
-            }
-        }
-    }
-
-    return true;
-}
-
-function hasLegalMove(room, player) {
-    for (let row = 0; row < room.boardSize; row++) {
-        for (let col = 0; col < room.boardSize; col++) {
-            if (isLegalMove(room, row, col, player)) {
-                return true;
-            }
-        }
-    }
-    return false;
-}
-
-function checkGameEnd(room) {
-    if (hasLegalMove(room, room.currentPlayer)) return;
-
-    const opponent = room.currentPlayer === 1 ? 2 : 1;
-    const winner = hasLegalMove(room, opponent) ? opponent : 0;
-    room.gameOver = true;
-    room.winner = winner;
-}
-
 function parseBody(req, callback) {
     let body = "";
     req.on("data", (chunk) => {
@@ -189,7 +146,8 @@ function serveStaticFile(filePath, res) {
     const CONTENT_TYPES = {
         ".html": "text/html; charset=utf-8",
         ".css": "text/css; charset=utf-8",
-        ".js": "application/javascript; charset=utf-8"
+        ".js": "application/javascript; charset=utf-8",
+        ".mjs": "application/javascript; charset=utf-8"
     };
 
     fs.readFile(filePath, (err, data) => {
@@ -238,7 +196,12 @@ function startServer(port) {
 
         if (pathname === "/create-room" && method === "POST") {
             parseBody(req, (body) => {
-                const boardSize = body && body.boardSize ? Number(body.boardSize) : 8;
+                const boardSize = Number(body?.boardSize ?? DEFAULT_BOARD_SIZE);
+                if (!BOARD_SIZES.includes(boardSize)) {
+                    res.writeHead(400, { "Content-Type": "application/json" });
+                    res.end(JSON.stringify({ error: "非法棋盘大小" }));
+                    return;
+                }
                 const room = createRoom(boardSize);
                 res.writeHead(200, { "Content-Type": "application/json" });
                 res.end(JSON.stringify({ code: room.code, boardSize: room.boardSize }));
@@ -406,16 +369,19 @@ function startServer(port) {
                     return;
                 }
 
-                if (!isLegalMove(room, row, col, player.color)) {
+                if (room.gameOver || !Number.isInteger(row) || !Number.isInteger(col)
+                    || !isLegalMove(room.board, row, col, player.color)) {
                     res.writeHead(400, { "Content-Type": "application/json" });
                     res.end(JSON.stringify({ error: "非法落子" }));
                     return;
                 }
 
-                room.board[row][col] = player.color;
                 room.moveHistory.push({ row, col, player: player.color });
-                room.currentPlayer = player.color === 1 ? 2 : 1;
-                checkGameEnd(room);
+                const position = replayMoves(room.boardSize, room.moveHistory);
+                room.board = position.board;
+                room.currentPlayer = position.currentPlayer;
+                room.gameOver = position.gameOver;
+                room.winner = position.winner;
 
                 res.writeHead(200, { "Content-Type": "application/json" });
                 res.end(JSON.stringify({ success: true, state: getRoomState(room, playerId) }));
@@ -484,9 +450,8 @@ function startServer(port) {
                     return;
                 }
 
-                const VALID_SIZES = [6, 8, 10, 12];
                 const newSize = Number(boardSize);
-                if (!VALID_SIZES.includes(newSize)) {
+                if (!BOARD_SIZES.includes(newSize)) {
                     res.writeHead(400, { "Content-Type": "application/json" });
                     res.end(JSON.stringify({ error: "非法棋盘大小" }));
                     return;

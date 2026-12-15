@@ -1,4 +1,4 @@
-import { IsolationChessEnv } from "./chess-engine.js";
+import { replayMoves } from "./chess-engine.js";
 import { DEFAULT_MCTS_PARAMS, MCTSAgent } from "./mcts-engine.js";
 
 function sameMove(left, right) {
@@ -14,13 +14,8 @@ export class MasterSession {
     }
 
     rebuild(message) {
-        const env = new IsolationChessEnv(message.boardSize);
-        const history = [];
-        for (const move of message.moves) {
-            if (move.player !== env.currentPlayer) throw new Error("invalid move order");
-            env.step(move);
-            history.push({ row: move.row, col: move.col, player: move.player });
-        }
+        const env = replayMoves(message.boardSize, message.moves);
+        const history = message.moves.map(({ row, col, player }) => ({ row, col, player }));
         this.state = {
             gameId: message.gameId,
             aiColor: message.aiColor,

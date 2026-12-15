@@ -13,10 +13,9 @@
         <p>
             <label for="boardSize">棋盘大小：</label>
             <select id="boardSize">
-                <option value="6">6 × 6</option>
-                <option value="8" selected>8 × 8</option>
-                <option value="10">10 × 10</option>
-                <option value="12">12 × 12</option>
+                <option value="7">7 × 7</option>
+                <option value="9" selected>9 × 9</option>
+                <option value="11">11 × 11</option>
             </select>
         </p>
 
@@ -37,14 +36,15 @@
         <div id="infoPanel" class="panelCard">
             
             <h3>游戏目标</h3>
-            <p>控制空间，限制对手行动，获得更多的可落子位置。</p>
+            <p>控制空间，限制对手行动，在终局争取更大的子数优势。</p>
 
             <h3>游戏规则</h3>
             <ul>
                 <li>黑棋先手，轮流落子。</li>
                 <li>落子不能与对方棋子上下左右相邻，但是可以与己方棋子相邻。</li>
                 <li>同时与双方棋子相邻的位置将会永久弃用。</li>
-                <li>当一方无法落子时，如果另一方仍可落子，则该方获胜；如果双方都无法落子，则平局。</li>
+                <li>任一方无合法落点时立即结束，另一方的所有合法落点自动补子。补齐的棋子带虚线环。</li>
+                <li>终局按黑棋子数减白棋子数计分（K = 2）。子数差大于 2 黑胜，等于 2 和棋，小于 2 白胜。</li>
             </ul>
 
             <h3>操作提示</h3>
@@ -150,6 +150,7 @@
 
     <div id="overlay" class="hidden">
         <div id="resultBox">
+            <button type="button" id="closeResultBtn" aria-label="关闭结果弹窗">×</button>
             <h2 id="resultText"></h2>
             <div id="resultActions">
                 <button type="button" id="playAgainBtn">再来一局</button>
@@ -169,6 +170,7 @@
         </div>
     </div>
 
+    <script src="rules.js"></script>
     <script src="script.js"></script>
 </body>
 </html>

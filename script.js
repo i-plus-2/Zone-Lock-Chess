@@ -1,11 +1,7 @@
+const { BOARD_SIZES, DEFAULT_BOARD_SIZE, THRESHOLD, isLegalMove, replayMoves } = globalThis.ZoneLockRules;
+
 // ==================== 常量 ====================
 const LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
-const DIRECTIONS = [
-    [-1, 0],
-    [1, 0],
-    [0, -1],
-    [0, 1]
-];
 const NEIGHBOR_DIRECTIONS = [
     [-1, -1],
     [-1, 0],
@@ -95,7 +91,7 @@ const confirmCancelBtn = document.getElementById("confirmCancelBtn");
 const confirmOkBtn = document.getElementById("confirmOkBtn");
 
 // ==================== 游戏状态 ====================
-let boardSize = 8;
+let boardSize = DEFAULT_BOARD_SIZE;
 let board = [];
 let currentPlayer = PLAYER_BLACK;
 let gameOver = false;
@@ -359,6 +355,9 @@ playAgainBtn.addEventListener("click", () => {
     initializeGame();
 });
 
+document.getElementById("closeResultBtn").addEventListener("click", () => {
+    overlay.classList.add("hidden");
+});
 exportResultBtn.addEventListener("click", exportRecord);
 themeToggle.addEventListener("click", toggleTheme);
 
@@ -549,13 +548,14 @@ function loadGameState() {
         if (!saved) return false;
 
         const state = JSON.parse(saved);
-        if (!state || typeof state.boardSize !== "number") return false;
+        if (!validateRecord(state)) return false;
+        const position = replayMoves(state.boardSize, state.moves);
 
         boardSize = state.boardSize;
         boardSizeSelect.value = String(boardSize);
-        moveHistory = (state.moves || []).map((move) => ({ ...move }));
-        currentPlayer = state.currentPlayer || PLAYER_BLACK;
-        gameOver = state.gameOver || false;
+        moveHistory = state.moves.map((move) => ({ ...move }));
+        currentPlayer = position.currentPlayer;
+        gameOver = position.gameOver;
         gameModeSelect.value = state.gameMode || "pvp";
         aiDifficultySelect.value = state.aiDifficulty || "medium";
 
@@ -564,12 +564,7 @@ function loadGameState() {
         previousGameMode = gameModeSelect.value;
         previousAiDifficulty = aiDifficultySelect.value;
 
-        board = createEmptyBoard(boardSize);
-        for (const move of moveHistory) {
-            if (isInsideBoard(move.row, move.col)) {
-                board[move.row][move.col] = move.player;
-            }
-        }
+        board = position.board;
 
         renderBoard();
         updateTurnText();
@@ -578,14 +573,7 @@ function loadGameState() {
         updateModeSpecificUI();
         updateReplayControls();
 
-        if (gameOver) {
-            const opponent = getOpponent(currentPlayer);
-            if (hasLegalMove(opponent)) {
-                showResult(`${PLAYER_NAMES[opponent]}获胜！`);
-            } else {
-                showResult("平局！");
-            }
-        }
+        if (gameOver) showGameResult(position.winner);
 
         return true;
     } catch (error) {
@@ -652,7 +640,7 @@ function loadSavedTheme() {
 }
 
 // ==================== 棋盘渲染 ====================
-function renderBoard() {
+function renderBoard(animateAutoFill = false) {
     document.documentElement.style.setProperty("--board-size", boardSize);
 
     boardDiv.innerHTML = "";
@@ -664,9 +652,12 @@ function renderBoard() {
 
     boardDiv.style.gridTemplateColumns = `repeat(${boardSize}, var(--cell-size))`;
 
+    const playedMoves = isReplayMode ? moveHistory.slice(0, replayIndex) : moveHistory;
+    const playedCells = new Set(playedMoves.map(({ row, col }) => row * boardSize + col));
     for (let row = 0; row < boardSize; row++) {
         for (let col = 0; col < boardSize; col++) {
-            const cell = createCell(row, col);
+            const autoFilled = gameOver && !playedCells.has(row * boardSize + col);
+            const cell = createCell(row, col, autoFilled, animateAutoFill);
             boardDiv.appendChild(cell);
         }
     }
@@ -705,7 +696,7 @@ function getDisplayPlayerForBoard() {
     return currentPlayer;
 }
 
-function createCell(row, col) {
+function createCell(row, col, autoFilled, animateAutoFill) {
     const cell = document.createElement("div");
     cell.classList.add("cell");
 
@@ -720,7 +711,13 @@ function createCell(row, col) {
 
     const pieceOwner = board[row][col];
     if (pieceOwner !== 0) {
-        cell.appendChild(createPiece(pieceOwner, row, col));
+        const piece = createPiece(pieceOwner, row, col);
+        if (autoFilled) {
+            piece.classList.add("piece-auto-filled");
+            if (animateAutoFill) piece.classList.add("piece-placed");
+            piece.title = "终局自动补齐";
+        }
+        cell.appendChild(piece);
     }
 
     return cell;
@@ -777,13 +774,14 @@ function handleMove(row, col) {
 
     placePiece(row, col, currentPlayer);
     currentPlayer = getOpponent(currentPlayer);
+    const winner = checkGameEnd();
 
-    renderBoard();
+    renderBoard(gameOver);
+    if (gameOver) showGameResult(winner, true);
     updateTurnText();
     updateEvaluation();
     updateHistoryList();
 
-    checkGameEnd();
     triggerAiIfNeeded();
     saveGameState();
 }
@@ -799,37 +797,11 @@ function getOpponent(player) {
 }
 
 function isLegal(row, col, player) {
-    if (board[row][col] !== 0) return false;
-
-    const opponent = getOpponent(player);
-
-    for (const [deltaRow, deltaCol] of DIRECTIONS) {
-        const neighborRow = row + deltaRow;
-        const neighborCol = col + deltaCol;
-
-        if (isInsideBoard(neighborRow, neighborCol)) {
-            if (board[neighborRow][neighborCol] === opponent) {
-                return false;
-            }
-        }
-    }
-
-    return true;
+    return isLegalMove(board, row, col, player);
 }
 
 function isInsideBoard(row, col) {
     return row >= 0 && row < boardSize && col >= 0 && col < boardSize;
-}
-
-function hasLegalMove(player) {
-    for (let row = 0; row < boardSize; row++) {
-        for (let col = 0; col < boardSize; col++) {
-            if (isLegal(row, col, player)) {
-                return true;
-            }
-        }
-    }
-    return false;
 }
 
 function countLegalMoves(player) {
@@ -857,21 +829,30 @@ function getLegalMoves(player) {
 }
 
 function checkGameEnd() {
-    if (hasLegalMove(currentPlayer)) return;
-
-    const opponent = getOpponent(currentPlayer);
-    const opponentCanMove = hasLegalMove(opponent);
-
+    const position = replayMoves(boardSize, moveHistory);
+    if (!position.gameOver) return null;
+    board = position.board;
     gameOver = true;
+    return position.winner;
+}
 
-    if (opponentCanMove) {
-        const winnerName = PLAYER_NAMES[opponent];
-        turnText.textContent = `游戏结束：${winnerName}获胜！`;
-        showResult(`${winnerName}获胜！`);
-    } else {
-        turnText.textContent = "游戏结束：平局！";
-        showResult("平局！");
+function showGameResult(winner, waitForAutoFill = false) {
+    const text = winner === 0 ? "平局！" : `${PLAYER_NAMES[winner]}获胜！`;
+    turnText.textContent = `游戏结束：${text}`;
+    resultText.textContent = text;
+
+    const piece = waitForAutoFill && boardDiv.querySelector(".piece-auto-filled.piece-placed");
+    const animation = piece && piece.getAnimations?.().find(item => item.animationName === "placePiece");
+    if (!animation) {
+        overlay.classList.remove("hidden");
+        return;
     }
+
+    // 补子同时播放落子动画，等待其中一颗即可。
+    const reveal = () => {
+        if (gameOver && piece.isConnected) overlay.classList.remove("hidden");
+    };
+    animation.finished.then(reveal, reveal);
 }
 
 function triggerAiIfNeeded() {
@@ -894,33 +875,17 @@ function undoMove() {
     if (isReplayMode || moveHistory.length === 0) return;
     resetMasterSession();
 
-    if (gameModeSelect.value === "ai") {
-        undoAiSideMoves();
-    } else {
-        undoLastMove();
-    }
-
-    gameOver = false;
+    moveHistory.splice(gameModeSelect.value === "ai" ? -2 : -1);
+    const position = replayMoves(boardSize, moveHistory);
+    board = position.board;
+    currentPlayer = position.currentPlayer;
+    gameOver = position.gameOver;
+    overlay.classList.add("hidden");
     renderBoard();
     updateTurnText();
     updateEvaluation();
     updateHistoryList();
     saveGameState();
-}
-
-function undoAiSideMoves() {
-    const movesToUndo = Math.min(2, moveHistory.length);
-    for (let i = 0; i < movesToUndo; i++) {
-        const lastMove = moveHistory.pop();
-        board[lastMove.row][lastMove.col] = 0;
-    }
-    currentPlayer = PLAYER_BLACK;
-}
-
-function undoLastMove() {
-    const lastMove = moveHistory.pop();
-    board[lastMove.row][lastMove.col] = 0;
-    currentPlayer = lastMove.player;
 }
 
 // ==================== UI 更新 ====================
@@ -981,21 +946,25 @@ function updateTurnText() {
     moveCountText.textContent = `黑棋可下：${blackMoves}    |    白棋可下：${whiteMoves}`;
 }
 
-function updateEvaluation() {
-    const blackMoves = countLegalMoves(PLAYER_BLACK);
-    const whiteMoves = countLegalMoves(PLAYER_WHITE);
-    const diff = blackMoves - whiteMoves;
-
-    let text = "";
-    if (diff > 5) {
-        text = `局势评估：⚫ 黑棋优势 (+${diff})`;
-    } else if (diff < -5) {
-        text = `局势评估：⚪ 白棋优势 (+${-diff})`;
-    } else {
-        text = "局势评估：均势";
+function updateEvaluation(isTerminal = gameOver) {
+    let difference = 0;
+    for (const row of board) {
+        for (const player of row) {
+            if (player === PLAYER_BLACK) difference++;
+            if (player === PLAYER_WHITE) difference--;
+        }
     }
 
-    evaluationText.textContent = text;
+    if (!isTerminal) {
+        difference += countLegalMoves(PLAYER_BLACK) - countLegalMoves(PLAYER_WHITE);
+    }
+    const margin = difference > 0 ? `黑 +${difference}` : difference < 0 ? `白 +${-difference}` : "0";
+    if (isTerminal) {
+        const result = difference > THRESHOLD ? "黑胜" : difference < THRESHOLD ? "白胜" : "和棋";
+        evaluationText.textContent = `实际子差：${margin}（${result}）`;
+    } else {
+        evaluationText.textContent = `估算子差：${margin}（和棋线 黑 +${THRESHOLD}）`;
+    }
 }
 
 function updateHistoryList() {
@@ -1025,11 +994,6 @@ function updateHistoryList() {
             behavior: "smooth"
         });
     }
-}
-
-function showResult(text) {
-    resultText.textContent = text;
-    overlay.classList.remove("hidden");
 }
 
 // ==================== AI ====================
@@ -1199,14 +1163,18 @@ function findBestMoveMinimax(depth, player) {
 function minimax(depth, alpha, beta, isMaximizingPlayer, aiPlayer, humanPlayer) {
     const currentPlayer = isMaximizingPlayer ? aiPlayer : humanPlayer;
     const legalMoves = getLegalMoves(currentPlayer);
+    const opponentMoveCount = countLegalMoves(getOpponent(currentPlayer));
 
-    if (legalMoves.length === 0) {
-        const opponent = getOpponent(currentPlayer);
-        const opponentMoves = getLegalMoves(opponent);
-        if (opponentMoves.length === 0) {
-            return 0;
+    if (legalMoves.length === 0 || opponentMoveCount === 0) {
+        const availableDifference = legalMoves.length - opponentMoveCount;
+        let difference = currentPlayer === PLAYER_BLACK ? availableDifference : -availableDifference;
+        for (const row of board) {
+            for (const player of row) {
+                if (player === PLAYER_BLACK) difference++;
+                if (player === PLAYER_WHITE) difference--;
+            }
         }
-        return isMaximizingPlayer ? -10000 : 10000;
+        return Math.sign(difference - THRESHOLD) * (aiPlayer === PLAYER_BLACK ? 10000 : -10000);
     }
 
     if (depth === 0) {
@@ -1379,6 +1347,7 @@ function importRecord(event) {
         try {
             const record = JSON.parse(e.target.result);
             if (validateRecord(record)) {
+                replayMoves(record.boardSize, record.moves);
                 enterReplayMode(record);
             } else {
                 alert("棋谱文件格式不正确！");
@@ -1395,14 +1364,11 @@ function validateRecord(record) {
     return (
         record &&
         record.version === "1.0" &&
-        typeof record.boardSize === "number" &&
-        [6, 8, 10, 12].includes(record.boardSize) &&
+        BOARD_SIZES.includes(record.boardSize) &&
         Array.isArray(record.moves) &&
         record.moves.every(
             (move) =>
-                typeof move.row === "number" &&
-                typeof move.col === "number" &&
-                typeof move.player === "number" &&
+                move && Number.isInteger(move.row) && Number.isInteger(move.col) &&
                 move.row >= 0 &&
                 move.row < record.boardSize &&
                 move.col >= 0 &&
@@ -1416,6 +1382,7 @@ function enterReplayMode(record) {
     stopAiTimer();
     resetMasterSession();
     stopReplayTimer();
+    overlay.classList.add("hidden");
 
     isReplayMode = true;
     isReplayPlaying = false;
@@ -1442,7 +1409,6 @@ function exitReplayMode() {
     stopReplayTimer();
 
     applyReplayIndex(moveHistory.length);
-    checkGameEnd();
     updateReplayControls();
     updateModeSpecificUI();
 }
@@ -1450,19 +1416,16 @@ function exitReplayMode() {
 function applyReplayIndex(index) {
     replayIndex = Math.max(0, Math.min(index, moveHistory.length));
 
-    board = createEmptyBoard(boardSize);
-    for (let i = 0; i < replayIndex; i++) {
-        const move = moveHistory[i];
-        board[move.row][move.col] = move.player;
-    }
-
-    currentPlayer = replayIndex % 2 === 0 ? PLAYER_BLACK : PLAYER_WHITE;
-    gameOver = isReplayMode;
+    const position = replayMoves(boardSize, moveHistory.slice(0, replayIndex));
+    board = position.board;
+    currentPlayer = position.currentPlayer;
+    gameOver = isReplayMode || position.gameOver;
     lastPlacedPosition = null;
+    if (!isReplayMode && position.gameOver) showGameResult(position.winner);
 
     renderBoard();
     updateTurnText();
-    updateEvaluation();
+    updateEvaluation(position.gameOver);
     updateHistoryList();
 }
 
@@ -1954,6 +1917,7 @@ function applyServerState(state) {
     const oldMoveHistory = moveHistory.slice();
     const oldBoardSize = boardSize;
     const oldPhase = onlinePhase;
+    const wasGameOver = gameOver;
 
     // ==================== 更新全局变量 ====================
     if (state.code) {
@@ -2024,8 +1988,9 @@ function applyServerState(state) {
         lastPlacedPosition = null;
     }
 
-    if (boardChanged || movesChanged) {
-        renderBoard();
+    const newResult = gameOver && (!wasGameOver || boardChanged || movesChanged);
+    if (boardChanged || movesChanged || newResult) {
+        renderBoard(newResult);
     }
 
     updateTurnText();
@@ -2056,11 +2021,12 @@ function applyServerState(state) {
     handleUndoVotePrompt(state);
 
     if (state.gameOver) {
-        handleOnlineGameOver({ winner: state.winner ?? 0 });
-        const hasVoted = (state.rematchVotes || []).includes(onlinePlayerId);
-        if (hasVoted) {
-            resultText.textContent = `${resultText.textContent}\n等待对方同意再来一局...`;
-            onlineStatus.textContent = "已请求再来一局，等待对方同意...";
+        if (newResult || !overlay.classList.contains("hidden")) {
+            handleOnlineGameOver({ winner: state.winner ?? 0 }, newResult);
+            if ((state.rematchVotes || []).includes(onlinePlayerId)) {
+                resultText.textContent = `${resultText.textContent}\n等待对方同意再来一局...`;
+                onlineStatus.textContent = "已请求再来一局，等待对方同意...";
+            }
         }
     } else {
         overlay.classList.add("hidden");
@@ -2213,16 +2179,9 @@ function handleBoardSizeVotePrompt(state) {
         });
 }
 
-function handleOnlineGameOver(message) {
+function handleOnlineGameOver(message, waitForAutoFill) {
     gameOver = true;
-
-    if (message.winner === 0) {
-        showResult("平局！");
-    } else {
-        const winnerName = PLAYER_NAMES[message.winner];
-        showResult(`${winnerName}获胜！`);
-    }
-
+    showGameResult(message.winner, waitForAutoFill);
     saveGameState();
 }
 

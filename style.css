@@ -328,6 +328,11 @@ select {
     animation: placePiece 0.35s ease-out;
 }
 
+.piece-auto-filled {
+    outline: 2px dashed #b56b17;
+    outline-offset: -4px;
+}
+
 @keyframes placePiece {
     0% {
         transform: scale(0);
@@ -479,6 +484,7 @@ select {
 }
 
 #resultBox {
+    position: relative;
     padding: 30px;
     background: var(--result-box-bg);
     border-radius: 12px;
@@ -486,6 +492,19 @@ select {
     text-align: center;
     animation: fadeIn 0.3s ease;
     transition: background-color 0.3s;
+}
+
+#closeResultBtn {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    border-color: transparent;
+    background: transparent;
+    font-size: 24px;
+    line-height: 1;
 }
 
 @keyframes fadeIn {
