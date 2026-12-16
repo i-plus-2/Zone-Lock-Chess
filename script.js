@@ -409,17 +409,12 @@ playerColorSelect.addEventListener("change", () => {
     }
     const newColor = Number(playerColorSelect.value);
     if (newColor === userColor) return;
-    const message = "切换执子颜色后，你将与 AI 互换角色，是否继续？";
-    if (confirm(message)) {
-        resetAiSession();
-        userColor = newColor;
-        aiColor = getOpponent(newColor);
-        saveGameState();
-        updateTurnText();
-        triggerAiIfNeeded();
-    } else {
-        playerColorSelect.value = userColor;
+    const message = "对局进行中切换执子颜色将重新开始游戏，是否继续？";
+    if (moveHistory.length > 0 && !gameOver && !confirm(message)) {
+        playerColorSelect.value = String(userColor);
+        return;
     }
+    initializeGame();
 });
 leaveRoomBtn.addEventListener("click", async () => {
     if (isOnlineMode && onlineRoomCode) {
