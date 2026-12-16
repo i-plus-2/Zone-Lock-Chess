@@ -37,6 +37,7 @@ const boardDiv = document.getElementById("board");
 const columnLabelsDiv = document.getElementById("columnLabels");
 const rowLabelsDiv = document.getElementById("rowLabels");
 const turnText = document.getElementById("turnText");
+const alphaZeroStatus = document.getElementById("alphaZeroStatus");
 const moveCountText = document.getElementById("moveCountText");
 const evaluationText = document.getElementById("evaluationText");
 const historyList = document.getElementById("historyList");
@@ -483,9 +484,8 @@ function initializeGame() {
     saveGameState();
 
     if (gameModeSelect.value === "ai" && userColor === PLAYER_WHITE) {
-        setTimeout(() => {
-            triggerAiIfNeeded();
-        }, 300);
+        if (aiDifficultySelect.value === DIFFICULTY_ALPHAZERO) triggerAiIfNeeded();
+        else setTimeout(triggerAiIfNeeded, AI_DELAY_MS);
     }
 }
 
@@ -866,7 +866,8 @@ function triggerAiIfNeeded() {
         return;
     }
     aiThinking = true;
-    aiTimer = setTimeout(makeAiMove, AI_DELAY_MS);
+    const delay = aiDifficultySelect.value === DIFFICULTY_ALPHAZERO ? 0 : AI_DELAY_MS;
+    aiTimer = setTimeout(makeAiMove, delay);
 }
 
 function stopAiTimer() {
@@ -898,6 +899,13 @@ function undoMove() {
 
 // ==================== UI 更新 ====================
 function updateTurnText() {
+    const isAlphaZero = gameModeSelect.value === "ai" && aiDifficultySelect.value === DIFFICULTY_ALPHAZERO;
+    const hasModel = isAlphaZero && aiModel?.size === boardSize;
+    alphaZeroStatus.hidden = !hasModel;
+    if (hasModel) {
+        const status = aiModel.ready ? "AlphaZero 模型已就绪" : "正在加载 AlphaZero…";
+        if (alphaZeroStatus.textContent !== status) alphaZeroStatus.textContent = status;
+    }
     if (isReplayMode) {
         turnText.textContent = `回放中：第 ${replayIndex} / ${moveHistory.length} 步`;
         const blackMoves = countLegalMoves(PLAYER_BLACK);
@@ -937,12 +945,8 @@ function updateTurnText() {
     } else if (gameModeSelect.value === "ai") {
         const playerSymbol = currentPlayer === PLAYER_BLACK ? "⚫" : "⚪";
         const isMyTurn = currentPlayer === userColor;
-        const isAlphaZero = aiDifficultySelect.value === DIFFICULTY_ALPHAZERO;
-        let turnInfo = isMyTurn ? "你的回合" : "AI 思考中...";
-        if (isAlphaZero && aiModel?.ready !== true) {
-            if (!isMyTurn) turnInfo = "正在加载 AlphaZero，首次使用可能需要几秒…";
-            else if (aiModel?.size === boardSize) turnInfo = "你的回合 | 正在后台加载 AlphaZero…";
-        }
+        const aiTurnInfo = isAlphaZero && aiModel?.ready !== true ? "AI 回合" : "AI 思考中...";
+        const turnInfo = isMyTurn ? "你的回合" : aiTurnInfo;
         const colorName = currentPlayer === PLAYER_BLACK ? "黑棋" : "白棋";
         turnText.textContent = `当前玩家：${playerSymbol} ${colorName} | ${turnInfo}`;
         const blackMoves = countLegalMoves(PLAYER_BLACK);
@@ -1032,6 +1036,7 @@ function resetAiSession() {
 function disposeAiModel() {
     const model = aiModel;
     aiModel = null;
+    alphaZeroStatus.hidden = true;
     model.cancel?.();
     model.worker.terminate();
 }
@@ -1040,16 +1045,13 @@ function prepareAlphaZeroIfNeeded() {
     if (gameOver || isReplayMode || gameModeSelect.value !== "ai"
         || aiDifficultySelect.value !== DIFFICULTY_ALPHAZERO || aiModel?.size === boardSize) return;
     // A failed speculative load is retried on the AI turn, where errors are shown.
-    prepareAlphaZero().catch(() => {
-        if (currentPlayer === userColor) updateTurnText();
-    });
-    updateTurnText();
+    prepareAlphaZero().catch(() => {});
 }
 
 async function prepareAlphaZero() {
     if (aiModel?.size === boardSize) return aiModel.loading;
     if (aiModel) disposeAiModel();
-    const model = { size: boardSize, ready: false, worker: new Worker("./az_web/worker.mjs", { type: "module" }) };
+    const model = { size: boardSize, ready: false, worker: new Worker("./az_web/worker.mjs?v=prepare-1", { type: "module" }) };
     aiModel = model;
     model.loading = sendAiWorkerRequest(model, { type: "prepare", boardSize }).then(() => {
         if (aiModel !== model) return;
@@ -1059,6 +1061,7 @@ async function prepareAlphaZero() {
         if (aiModel === model) disposeAiModel();
         throw error;
     });
+    updateTurnText();
     return model.loading;
 }
 

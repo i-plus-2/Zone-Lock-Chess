@@ -425,6 +425,10 @@ select {
     margin-bottom: 10px;
 }
 
+#alphaZeroStatus {
+    margin-bottom: 12px;
+}
+
 #playerColorSelection {
     display: flex;
     flex-direction: column;
