@@ -1410,8 +1410,10 @@ async function apiRequest(path, method, body) {
     }
     let response;
     try {
-        response = await fetch(path, {
-            method, headers, mode: "same-origin", redirect: "error",
+        // API 与页面使用同一目录，兼容本机根路径和反向代理的 /chess/。
+        const url = new URL("." + path, location.href);
+        response = await fetch(url, {
+            method, headers, mode: "same-origin", credentials: "omit", redirect: "error",
             signal: AbortSignal.timeout(10000),
             body: body ? JSON.stringify(body) : undefined
         });

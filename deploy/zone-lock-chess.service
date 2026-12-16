@@ -1,0 +1,28 @@
+[Unit]
+Description=Zone Lock Chess
+After=network.target
+
+[Service]
+Type=simple
+DynamicUser=yes
+WorkingDirectory=/opt/zone-lock-chess/current
+ExecStart=/opt/zone-lock-chess/node/bin/node server.js
+EnvironmentFile=/etc/zone-lock-chess.env
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=
+MemoryMax=256M
+CPUQuota=75%
+TasksMax=64
+
+[Install]
+WantedBy=multi-user.target

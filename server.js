@@ -397,7 +397,7 @@ function createServer({ clock = Date.now, origin = process.env.PUBLIC_ORIGIN, pr
     return { server, cleanup };
 }
 
-module.exports = { createServer };
+module.exports = { createServer, publicFiles: [...new Set(assets.values())] };
 if (require.main === module) {
     const port = Number(process.env.PORT || DEFAULT_PORT);
     if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("PORT 无效");

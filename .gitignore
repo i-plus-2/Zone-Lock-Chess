@@ -1,6 +1,13 @@
 # 临时文件
 .omo/
 
+# 本机部署参数、站点记录和发布产物
+/deploy/.env
+/deploy/.env.*
+!/deploy/.env.example
+/deploy/local/
+/deploy/dist/
+
 # VS Code 本地配置
 .vscode/
 
