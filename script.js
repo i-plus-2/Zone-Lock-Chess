@@ -71,8 +71,7 @@ const onlinePanel = document.getElementById("onlinePanel");
 const createRoomBtn = document.getElementById("createRoomBtn");
 const joinRoomBtn = document.getElementById("joinRoomBtn");
 const roomCodeInput = document.getElementById("roomCodeInput");
-const serverUrlInput = document.getElementById("serverUrlInput");
-const applyServerUrlBtn = document.getElementById("applyServerUrlBtn");
+
 const onlineStatus = document.getElementById("onlineStatus");
 const roomCodeDisplay = document.getElementById("roomCodeDisplay");
 const chooseBlackBtn = document.getElementById("chooseBlackBtn");
@@ -129,92 +128,8 @@ let restartPromptResolver = null;
 let lastPromptedPendingUndo = false;
 let undoPromptResolver = null;
 
-const DEFAULT_SERVER_URL = "http://localhost:3000";
-const SERVER_URL_STORAGE_KEY = "boardGameServerUrl";
-let serverUrl = DEFAULT_SERVER_URL;
-
-function normalizeServerUrl(url) {
-    const value = (url || "").trim();
-    if (!value) {
-        return DEFAULT_SERVER_URL;
-    }
-    return value.replace(/\/$/, "");
-}
-
-async function probeServerUrl(candidateUrl) {
-    try {
-        const response = await fetch(`${candidateUrl}/health`, { method: "GET" });
-        if (response.ok) {
-            const data = await response.json();
-            if (data && data.ok) {
-                return candidateUrl;
-            }
-        }
-    } catch (error) {
-        // ignore
-    }
-    return null;
-}
-
-async function autoDetectServerUrl() {
-    const candidates = [];
-    const HOST_CANDIDATES = [window.location.hostname, "localhost", "127.0.0.1"];
-    const PORTS = [3000, 3001, 3002, 3003, 3004, 3005, 3006, 3007, 3008, 3009, 3010];
-
-    const seen = new Set();
-    for (const host of HOST_CANDIDATES) {
-        for (const port of PORTS) {
-            const candidate = `http://${host}:${port}`;
-            if (!seen.has(candidate)) {
-                candidates.push(candidate);
-                seen.add(candidate);
-            }
-        }
-    }
-
-    if (window.location.origin && window.location.origin.startsWith("http")) {
-        candidates.unshift(window.location.origin);
-    }
-
-    for (const candidate of candidates) {
-        const found = await probeServerUrl(candidate);
-        if (found) {
-            return found;
-        }
-    }
-
-    return normalizeServerUrl(DEFAULT_SERVER_URL);
-}
-
-function getConfiguredServerUrl() {
-    const params = new URLSearchParams(window.location.search);
-    const fromQuery = params.get("server");
-    if (fromQuery) {
-        return normalizeServerUrl(fromQuery);
-    }
-
-    const stored = localStorage.getItem(SERVER_URL_STORAGE_KEY);
-    if (stored) {
-        return normalizeServerUrl(stored);
-    }
-
-    const currentOrigin = window.location.origin;
-    if (currentOrigin && (currentOrigin.includes("localhost") || currentOrigin.includes("127.0.0.1"))) {
-        const parsed = new URL(currentOrigin);
-        if (parsed.port === "3000") {
-            return parsed.origin;
-        }
-    }
-
-    return DEFAULT_SERVER_URL;
-}
-
-function applyServerUrl() {
-    serverUrl = normalizeServerUrl(serverUrlInput.value);
-    localStorage.setItem(SERVER_URL_STORAGE_KEY, serverUrl);
-    serverUrlInput.value = serverUrl;
-    onlineStatus.textContent = `后端地址已切换为 ${serverUrl}`;
-}
+let onlineToken = null;
+let pollingToken = null;
 
 // ==================== 事件监听 ====================
 restartBtn.addEventListener("click", () => {
@@ -427,16 +342,9 @@ leaveRoomBtn.addEventListener("click", async () => {
         leaveRoom();
     }
 });
-applyServerUrlBtn.addEventListener("click", applyServerUrl);
 roomCodeInput.addEventListener("input", () => {
     roomCodeInput.value = roomCodeInput.value.toUpperCase();
 });
-serverUrlInput.addEventListener("keydown", (event) => {
-    if (event.key === "Enter") {
-        applyServerUrl();
-    }
-});
-
 // ==================== 游戏初始化与重置 ====================
 function initializeGame() {
     stopAiTimer();
@@ -1463,36 +1371,6 @@ function resumeGameFromReplay() {
 }
 
 // ==================== 在线对战 ====================
-function generateRoomCode() {
-    const CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-    let code = "";
-    for (let i = 0; i < ROOM_CODE_LENGTH; i++) {
-        code += CHARS[Math.floor(Math.random() * CHARS.length)];
-    }
-    return code;
-}
-
-function getOnlineIdentityKey(code) {
-    return `boardGameIdentity:${code}`;
-}
-
-function saveOnlineIdentity(code, playerId, color) {
-    sessionStorage.setItem(getOnlineIdentityKey(code), JSON.stringify({ playerId, color }));
-}
-
-function loadOnlineIdentity(code) {
-    try {
-        const raw = sessionStorage.getItem(getOnlineIdentityKey(code));
-        return raw ? JSON.parse(raw) : null;
-    } catch (error) {
-        return null;
-    }
-}
-
-function clearOnlineIdentity(code) {
-    sessionStorage.removeItem(getOnlineIdentityKey(code));
-}
-
 function showConfirmDialog(message) {
     return new Promise((resolve) => {
         confirmMessage.textContent = message;
@@ -1526,15 +1404,19 @@ function showConfirmDialog(message) {
 }
 
 async function apiRequest(path, method, body) {
+    const headers = { "Content-Type": "application/json" };
+    if (onlineToken && path !== "/create-room" && path !== "/join-room") {
+        headers.Authorization = "Bearer " + onlineToken;
+    }
     let response;
     try {
-        response = await fetch(`${serverUrl}${path}`, {
-            method,
-            headers: { "Content-Type": "application/json" },
+        response = await fetch(path, {
+            method, headers, mode: "same-origin", redirect: "error",
+            signal: AbortSignal.timeout(10000),
             body: body ? JSON.stringify(body) : undefined
         });
     } catch (networkError) {
-        throw new Error(`无法连接到服务器 (${serverUrl})`);
+        throw new Error(`无法连接到服务器 (${location.origin})`);
     }
 
     const text = await response.text();
@@ -1554,7 +1436,7 @@ async function apiRequest(path, method, body) {
 
 function startOnlinePolling() {
     stopOnlinePolling();
-    onlinePollingTimer = setInterval(pollServerState, 250);
+    onlinePollingTimer = setInterval(pollServerState, 500);
 }
 
 function stopOnlinePolling() {
@@ -1565,12 +1447,14 @@ function stopOnlinePolling() {
 }
 
 async function pollServerState() {
-    if (!onlineRoomCode || !onlinePlayerId) return;
-
+    if (!onlineRoomCode || !onlineToken || pollingToken === onlineToken) return;
+    const token = onlineToken;
+    pollingToken = token;
     try {
-        const state = await apiRequest(`/room-state?room=${onlineRoomCode}&player=${onlinePlayerId}`, "GET");
-        applyServerState(state);
+        const state = await apiRequest(`/room-state?room=${onlineRoomCode}`, "GET");
+        if (onlineToken === token) applyServerState(state);
     } catch (error) {
+        if (onlineToken !== token) return;
         console.error(error);
         const msg = error.message || "";
         // 判断是否为网络断开（无法连接服务器）
@@ -1588,6 +1472,8 @@ async function pollServerState() {
         } else {
             onlineStatus.textContent = "同步失败，请检查网络";
         }
+    } finally {
+        if (pollingToken === token) pollingToken = null;
     }
 }
 
@@ -1618,9 +1504,9 @@ function joinServerRoom(code, isHost) {
             hasNotifiedNetworkError = false;
             onlineRoomCode = code;
             onlinePlayerId = data.playerId;
+            onlineToken = data.playerToken;
             onlineColor = data.color; // 此时为 null
             isOnlineMode = true;
-            saveOnlineIdentity(code, data.playerId, data.color);
 
             boardSize = data.boardSize;
             boardSizeSelect.value = String(boardSize);
@@ -1843,9 +1729,7 @@ function applyServerState(state) {
     if (state.code) {
         onlineRoomCode = state.code;
     }
-    if (state.myColor) {
-        onlineColor = state.myColor;
-    }
+    onlineColor = state.myColor;
 
     boardSize = state.boardSize;
     board = (state.board || []).map((row) => [...row]);
@@ -2124,7 +2008,6 @@ function leaveRoom() {
     restartPromptResolver = null;
     lastPromptedPendingUndo = false;
     undoPromptResolver = null;
-    clearOnlineIdentity(currentRoomCode);
 
     resetToIdleState();
 
@@ -2134,6 +2017,7 @@ function leaveRoom() {
         );
     }
 
+    onlineToken = null;
     updateOnlinePanel("idle");
 
     setTimeout(() => {
@@ -2150,10 +2034,8 @@ function handleLeftRoom(reason) {
     alert(msg);
 
     stopOnlinePolling();
-    if (onlineRoomCode) {
-        clearOnlineIdentity(onlineRoomCode);
-    }
     onlineRoomCode = null;
+    onlineToken = null;
     onlinePlayerId = null;
     onlineColor = null;
     isOnlineMyTurn = false;
@@ -2202,10 +2084,8 @@ function handleNetworkError() {
     alert("网络连接已断开，请检查网络后重新加入");
 
     stopOnlinePolling();
-    if (onlineRoomCode) {
-        clearOnlineIdentity(onlineRoomCode);
-    }
     onlineRoomCode = null;
+    onlineToken = null;
     onlinePlayerId = null;
     onlineColor = null;
     isOnlineMyTurn = false;
@@ -2388,16 +2268,6 @@ if (chooseWhiteBtn) {
 
 // ==================== 启动游戏 ====================
 loadSavedTheme();
-serverUrlInput.value = serverUrl;
-
-(async () => {
-    const detectedUrl = await autoDetectServerUrl();
-    serverUrl = detectedUrl;
-    serverUrlInput.value = serverUrl;
-    localStorage.setItem(SERVER_URL_STORAGE_KEY, serverUrl);
-    onlineStatus.textContent = `已连接到后端：${serverUrl}`;
-})();
-
 if (!loadGameState()) {
     initializeGame();
 }
