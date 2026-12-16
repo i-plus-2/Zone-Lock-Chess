@@ -24,9 +24,14 @@ async function loadModel(size) {
 }
 
 self.onmessage = async ({ data: message }) => {
-    if (message?.type !== "choose") return;
+    if (message?.type !== "choose" && message?.type !== "prepare") return;
     const { requestId, gameId, boardSize, moves, aiColor, profile } = message;
     try {
+        if (message.type === "prepare") {
+            await loadModel(boardSize);
+            self.postMessage({ type: "ready", requestId, gameId });
+            return;
+        }
         const env = replayMoves(boardSize, moves);
         if (env.currentPlayer !== aiColor || env.gameOver) throw new Error("当前局面不可搜索");
         const model = await loadModel(boardSize);

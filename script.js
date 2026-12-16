@@ -94,8 +94,7 @@ let userColor = PLAYER_BLACK;
 let aiColor = PLAYER_WHITE;
 let aiThinking = false;
 let aiTimer = null;
-let aiWorker = null;
-let cancelAiRequest = null;
+let aiModel = null;
 let aiGameId = createAiGameId();
 let aiRequestId = 0;
 let previousBoardSize = boardSizeSelect.value;
@@ -480,6 +479,7 @@ function initializeGame() {
 
     updateModeSpecificUI();
     renderBoard();
+    prepareAlphaZeroIfNeeded();
     updateTurnText();
     updateEvaluation();
     updateHistoryList();
@@ -866,6 +866,7 @@ function showGameResult(winner, waitForAutoFill = false) {
 }
 
 function triggerAiIfNeeded() {
+    prepareAlphaZeroIfNeeded();
     if (gameOver || isReplayMode || aiThinking || gameModeSelect.value !== "ai" || currentPlayer !== aiColor) {
         return;
     }
@@ -941,7 +942,12 @@ function updateTurnText() {
     } else if (gameModeSelect.value === "ai") {
         const playerSymbol = currentPlayer === PLAYER_BLACK ? "⚫" : "⚪";
         const isMyTurn = currentPlayer === userColor;
-        const turnInfo = isMyTurn ? "你的回合" : "AI 思考中...";
+        const isAlphaZero = aiDifficultySelect.value === DIFFICULTY_ALPHAZERO;
+        let turnInfo = isMyTurn ? "你的回合" : "AI 思考中...";
+        if (isAlphaZero && aiModel?.ready !== true) {
+            if (!isMyTurn) turnInfo = "正在加载 AlphaZero，首次使用可能需要几秒…";
+            else if (aiModel?.size === boardSize) turnInfo = "你的回合 | 正在后台加载 AlphaZero…";
+        }
         const colorName = currentPlayer === PLAYER_BLACK ? "黑棋" : "白棋";
         turnText.textContent = `当前玩家：${playerSymbol} ${colorName} | ${turnInfo}`;
         const blackMoves = countLegalMoves(PLAYER_BLACK);
@@ -1019,30 +1025,75 @@ function createAiGameId() {
 function resetAiSession() {
     aiGameId = createAiGameId();
     stopAiTimer();
-    cancelAiRequest?.();
     aiThinking = false;
-    aiWorker?.terminate();
-    aiWorker = null;
+    if (aiModel && (gameModeSelect.value !== "ai"
+        || aiDifficultySelect.value !== DIFFICULTY_ALPHAZERO
+        || aiModel.size !== Number(boardSizeSelect.value)
+        || (aiModel.ready && aiModel.cancel))) {
+        disposeAiModel();
+    }
 }
 
-function requestWorkerMove() {
-    aiWorker ??= new Worker("./az_web/worker.mjs", { type: "module" });
-    const worker = aiWorker;
+function disposeAiModel() {
+    const model = aiModel;
+    aiModel = null;
+    model.cancel?.();
+    model.worker.terminate();
+}
+
+function prepareAlphaZeroIfNeeded() {
+    if (gameOver || isReplayMode || gameModeSelect.value !== "ai"
+        || aiDifficultySelect.value !== DIFFICULTY_ALPHAZERO || aiModel?.size === boardSize) return;
+    // A failed speculative load is retried on the AI turn, where errors are shown.
+    prepareAlphaZero().catch(() => {
+        if (currentPlayer === userColor) updateTurnText();
+    });
+    updateTurnText();
+}
+
+async function prepareAlphaZero() {
+    if (aiModel?.size === boardSize) return aiModel.loading;
+    if (aiModel) disposeAiModel();
+    const model = { size: boardSize, ready: false, worker: new Worker("./az_web/worker.mjs", { type: "module" }) };
+    aiModel = model;
+    model.loading = sendAiWorkerRequest(model, { type: "prepare", boardSize }).then(() => {
+        if (aiModel !== model) return;
+        model.ready = true;
+        updateTurnText();
+    }).catch(error => {
+        if (aiModel === model) disposeAiModel();
+        throw error;
+    });
+    return model.loading;
+}
+
+async function requestWorkerMove() {
+    const gameId = aiGameId;
+    await prepareAlphaZero();
+    if (gameId !== aiGameId) return null;
+    return sendAiWorkerRequest(aiModel, {
+        type: "choose",
+        boardSize,
+        moves: moveHistory.map(move => ({ ...move })),
+        aiColor,
+        profile: "standard"
+    });
+}
+
+function sendAiWorkerRequest(model, payload) {
+    const { worker } = model;
     const requestId = ++aiRequestId;
     const gameId = aiGameId;
     return new Promise((resolve, reject) => {
         const timeout = setTimeout(() => {
-            cleanup();
-            worker.terminate();
-            aiWorker = null;
-            reject(new Error("AI 加载或搜索超时"));
+            fail(new Error(payload.type === "prepare" ? "模型加载超时" : "AI 搜索超时"));
         }, 60000);
 
         const cleanup = () => {
             clearTimeout(timeout);
             worker.removeEventListener("message", onMessage);
             worker.removeEventListener("error", onError);
-            cancelAiRequest = null;
+            model.cancel = null;
         };
         const onMessage = event => {
             const message = event.data;
@@ -1052,26 +1103,24 @@ function requestWorkerMove() {
             else resolve(message);
         };
         const onError = event => {
-            cleanup();
-            worker.terminate();
-            aiWorker = null;
-            reject(new Error(event.message || "AI Worker 加载失败"));
+            fail(new Error(event.message || "AI Worker 加载失败"));
         };
-        cancelAiRequest = () => {
+        const fail = error => {
+            cleanup();
+            if (aiModel === model) disposeAiModel();
+            reject(error);
+        };
+        model.cancel = () => {
             cleanup();
             reject(new Error("对局已切换"));
         };
         worker.addEventListener("message", onMessage);
         worker.addEventListener("error", onError);
-        worker.postMessage({
-            type: "choose",
-            requestId,
-            gameId,
-            boardSize,
-            moves: moveHistory.map(move => ({ ...move })),
-            aiColor,
-            profile: "standard"
-        });
+        try {
+            worker.postMessage({ ...payload, requestId, gameId });
+        } catch (error) {
+            fail(error);
+        }
     });
 }
 
