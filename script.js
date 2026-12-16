@@ -18,7 +18,6 @@ const AI_DELAY_MS = 300;
 const WEIGHT_MOBILITY = 2.0;
 const WEIGHT_CENTER = 0.8;
 const WEIGHT_GROUP = 0.5;
-const WEIGHT_EDGE = 0.6;
 
 const PLAYER_BLACK = 1;
 const PLAYER_WHITE = 2;
@@ -29,13 +28,8 @@ const PLAYER_NAMES = {
 
 const DIFFICULTY_EASY = "easy";
 const DIFFICULTY_MEDIUM = "medium";
-const DIFFICULTY_HARD = "hard";
-const DIFFICULTY_EXPERT = "expert";
-const DIFFICULTY_MASTER = "master";
-const MASTER_TIME_LIMIT_SECONDS = 2.0;
+const DIFFICULTY_ALPHAZERO = "alphazero";
 
-const SEARCH_DEPTH_HARD = 2;
-const SEARCH_DEPTH_EXPERT = 3;
 const ROOM_CODE_LENGTH = 6;
 
 // ==================== DOM 元素引用 ====================
@@ -100,9 +94,10 @@ let userColor = PLAYER_BLACK;
 let aiColor = PLAYER_WHITE;
 let aiThinking = false;
 let aiTimer = null;
-let masterWorker = null;
-let masterGameId = createMasterGameId();
-let masterRequestId = 0;
+let aiWorker = null;
+let cancelAiRequest = null;
+let aiGameId = createAiGameId();
+let aiRequestId = 0;
 let previousBoardSize = boardSizeSelect.value;
 let previousGameMode = gameModeSelect.value;
 let previousAiDifficulty = aiDifficultySelect.value;
@@ -306,7 +301,10 @@ aiDifficultySelect.addEventListener("change", () => {
     const message = "切换 AI 难度将改变后续 AI 的落子策略，是否继续？";
     if (confirm(message)) {
         previousAiDifficulty = aiDifficultySelect.value;
+        resetAiSession();
         saveGameState();
+        updateTurnText();
+        triggerAiIfNeeded();
     } else {
         isUpdatingAiDifficulty = true;
         aiDifficultySelect.value = previousAiDifficulty;
@@ -414,8 +412,10 @@ playerColorSelect.addEventListener("change", () => {
     if (newColor === userColor) return;
     const message = "切换执子颜色后，你将与 AI 互换角色，是否继续？";
     if (confirm(message)) {
+        resetAiSession();
         userColor = newColor;
         aiColor = getOpponent(newColor);
+        saveGameState();
         updateTurnText();
         triggerAiIfNeeded();
     } else {
@@ -445,7 +445,7 @@ serverUrlInput.addEventListener("keydown", (event) => {
 // ==================== 游戏初始化与重置 ====================
 function initializeGame() {
     stopAiTimer();
-    resetMasterSession();
+    resetAiSession();
     stopReplayTimer();
     exitReplayMode();
 
@@ -495,7 +495,7 @@ function initializeGame() {
 }
 
 function resetToIdleState() {
-    resetMasterSession();
+    resetAiSession();
     board = createEmptyBoard(boardSize);
     moveHistory = [];
     currentPlayer = PLAYER_BLACK;
@@ -532,7 +532,8 @@ function saveGameState() {
         currentPlayer: currentPlayer,
         gameOver: gameOver,
         gameMode: gameModeSelect.value,
-        aiDifficulty: aiDifficultySelect.value
+        aiDifficulty: aiDifficultySelect.value,
+        userColor
     };
 
     try {
@@ -557,7 +558,12 @@ function loadGameState() {
         currentPlayer = position.currentPlayer;
         gameOver = position.gameOver;
         gameModeSelect.value = state.gameMode || "pvp";
-        aiDifficultySelect.value = state.aiDifficulty || "medium";
+        const savedDifficulty = state.aiDifficulty === "alphazero-128" ? DIFFICULTY_ALPHAZERO : state.aiDifficulty;
+        const availableDifficulties = [DIFFICULTY_EASY, DIFFICULTY_MEDIUM, DIFFICULTY_ALPHAZERO];
+        aiDifficultySelect.value = availableDifficulties.includes(savedDifficulty) ? savedDifficulty : DIFFICULTY_MEDIUM;
+        userColor = state.userColor === PLAYER_WHITE ? PLAYER_WHITE : PLAYER_BLACK;
+        aiColor = getOpponent(userColor);
+        playerColorSelect.value = String(userColor);
 
         // 同步 previous 值，确保后续取消操作能正确恢复
         previousBoardSize = boardSizeSelect.value;
@@ -574,6 +580,7 @@ function loadGameState() {
         updateReplayControls();
 
         if (gameOver) showGameResult(position.winner);
+        else triggerAiIfNeeded();
 
         return true;
     } catch (error) {
@@ -707,7 +714,10 @@ function createCell(row, col, autoFilled, animateAutoFill) {
         addHoverPreview(cell, displayPlayer);
     }
 
-    cell.addEventListener("click", () => handleMove(row, col));
+    cell.addEventListener("click", () => {
+        if (gameModeSelect.value === "ai" && currentPlayer === aiColor) return;
+        handleMove(row, col);
+    });
 
     const pieceOwner = board[row][col];
     if (pieceOwner !== 0) {
@@ -856,7 +866,7 @@ function showGameResult(winner, waitForAutoFill = false) {
 }
 
 function triggerAiIfNeeded() {
-    if (gameOver || gameModeSelect.value !== "ai" || currentPlayer !== aiColor) {
+    if (gameOver || isReplayMode || aiThinking || gameModeSelect.value !== "ai" || currentPlayer !== aiColor) {
         return;
     }
     aiThinking = true;
@@ -873,9 +883,10 @@ function stopAiTimer() {
 // ==================== 悔棋 ====================
 function undoMove() {
     if (isReplayMode || moveHistory.length === 0) return;
-    resetMasterSession();
+    resetAiSession();
 
-    moveHistory.splice(gameModeSelect.value === "ai" ? -2 : -1);
+    const movesToUndo = gameModeSelect.value === "ai" && currentPlayer === userColor ? 2 : 1;
+    moveHistory.splice(-movesToUndo);
     const position = replayMoves(boardSize, moveHistory);
     board = position.board;
     currentPlayer = position.currentPlayer;
@@ -886,6 +897,7 @@ function undoMove() {
     updateEvaluation();
     updateHistoryList();
     saveGameState();
+    triggerAiIfNeeded();
 }
 
 // ==================== UI 更新 ====================
@@ -997,54 +1009,57 @@ function updateHistoryList() {
 }
 
 // ==================== AI ====================
-function createMasterGameId() {
+function createAiGameId() {
     if (globalThis.crypto && typeof globalThis.crypto.randomUUID === "function") {
         return globalThis.crypto.randomUUID();
     }
-    return `master-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    return `ai-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 }
 
-function resetMasterSession() {
-    masterGameId = createMasterGameId();
-    masterRequestId++;
-    if (masterWorker) {
-        masterWorker.terminate();
-        masterWorker = null;
-    }
+function resetAiSession() {
+    aiGameId = createAiGameId();
+    stopAiTimer();
+    cancelAiRequest?.();
+    aiThinking = false;
+    aiWorker?.terminate();
+    aiWorker = null;
 }
 
-function getMasterWorker() {
-    if (!masterWorker) {
-        masterWorker = new Worker("./mcts/master-worker.js", { type: "module" });
-    }
-    return masterWorker;
-}
-
-function requestMasterMove() {
-    const worker = getMasterWorker();
-    const requestId = ++masterRequestId;
-    const gameId = masterGameId;
+function requestWorkerMove() {
+    aiWorker ??= new Worker("./az_web/worker.mjs", { type: "module" });
+    const worker = aiWorker;
+    const requestId = ++aiRequestId;
+    const gameId = aiGameId;
     return new Promise((resolve, reject) => {
         const timeout = setTimeout(() => {
             cleanup();
-            reject(new Error("Master AI 搜索超时"));
-        }, (MASTER_TIME_LIMIT_SECONDS + 3) * 1000);
+            worker.terminate();
+            aiWorker = null;
+            reject(new Error("AI 加载或搜索超时"));
+        }, 60000);
 
         const cleanup = () => {
             clearTimeout(timeout);
             worker.removeEventListener("message", onMessage);
             worker.removeEventListener("error", onError);
+            cancelAiRequest = null;
         };
         const onMessage = event => {
             const message = event.data;
-            if (!message || message.requestId !== requestId) return;
+            if (!message || message.requestId !== requestId || message.gameId !== gameId) return;
             cleanup();
             if (message.type === "error") reject(new Error(message.error));
             else resolve(message);
         };
         const onError = event => {
             cleanup();
-            reject(new Error(event.message || "Master AI Worker 加载失败"));
+            worker.terminate();
+            aiWorker = null;
+            reject(new Error(event.message || "AI Worker 加载失败"));
+        };
+        cancelAiRequest = () => {
+            cleanup();
+            reject(new Error("对局已切换"));
         };
         worker.addEventListener("message", onMessage);
         worker.addEventListener("error", onError);
@@ -1055,13 +1070,14 @@ function requestMasterMove() {
             boardSize,
             moves: moveHistory.map(move => ({ ...move })),
             aiColor,
-            timeLimit: MASTER_TIME_LIMIT_SECONDS
+            profile: "standard"
         });
     });
 }
 
 async function makeAiMove() {
-    if (gameOver || gameModeSelect.value !== "ai") {
+    aiTimer = null;
+    if (gameOver || isReplayMode || gameModeSelect.value !== "ai" || currentPlayer !== aiColor) {
         aiThinking = false;
         return;
     }
@@ -1072,20 +1088,14 @@ async function makeAiMove() {
     }
     const difficulty = aiDifficultySelect.value;
     let bestMove;
-    const requestGameId = masterGameId;
+    const requestGameId = aiGameId;
     try {
         switch (difficulty) {
             case DIFFICULTY_EASY:
                 bestMove = getRandomMove(legalMoves);
                 break;
-            case DIFFICULTY_HARD:
-                bestMove = findBestMoveMinimax(SEARCH_DEPTH_HARD, aiColor);
-                break;
-            case DIFFICULTY_EXPERT:
-                bestMove = findBestMoveMinimax(SEARCH_DEPTH_EXPERT, aiColor);
-                break;
-            case DIFFICULTY_MASTER:
-                bestMove = await requestMasterMove();
+            case DIFFICULTY_ALPHAZERO:
+                bestMove = await requestWorkerMove();
                 break;
             case DIFFICULTY_MEDIUM:
             default:
@@ -1093,13 +1103,15 @@ async function makeAiMove() {
                 break;
         }
     } catch (error) {
+        if (requestGameId !== aiGameId) return;
         aiThinking = false;
-        turnText.textContent = `Master AI 无法运行：${error.message}`;
+        turnText.textContent = `AI 无法运行：${error.message}。可重新开始或切换难度。`;
         return;
     }
     if (
-        requestGameId !== masterGameId
+        requestGameId !== aiGameId
         || gameOver
+        || isReplayMode
         || gameModeSelect.value !== "ai"
         || currentPlayer !== aiColor
     ) return;
@@ -1141,97 +1153,6 @@ function evaluateMove(row, col, player) {
     return WEIGHT_MOBILITY * mobilityScore + WEIGHT_CENTER * centerScore + WEIGHT_GROUP * groupScore;
 }
 
-function findBestMoveMinimax(depth, player) {
-    const legalMoves = getLegalMoves(player);
-    if (legalMoves.length === 0) return null;
-    let bestMove = legalMoves[0];
-    let bestScore = -Infinity;
-    const opponent = getOpponent(player);
-
-    for (const move of legalMoves) {
-        board[move.row][move.col] = player;
-        const score = minimax(depth - 1, -Infinity, Infinity, false, player, opponent);
-        board[move.row][move.col] = 0;
-        if (score > bestScore) {
-            bestScore = score;
-            bestMove = move;
-        }
-    }
-    return bestMove;
-}
-
-function minimax(depth, alpha, beta, isMaximizingPlayer, aiPlayer, humanPlayer) {
-    const currentPlayer = isMaximizingPlayer ? aiPlayer : humanPlayer;
-    const legalMoves = getLegalMoves(currentPlayer);
-    const opponentMoveCount = countLegalMoves(getOpponent(currentPlayer));
-
-    if (legalMoves.length === 0 || opponentMoveCount === 0) {
-        const availableDifference = legalMoves.length - opponentMoveCount;
-        let difference = currentPlayer === PLAYER_BLACK ? availableDifference : -availableDifference;
-        for (const row of board) {
-            for (const player of row) {
-                if (player === PLAYER_BLACK) difference++;
-                if (player === PLAYER_WHITE) difference--;
-            }
-        }
-        return Math.sign(difference - THRESHOLD) * (aiPlayer === PLAYER_BLACK ? 10000 : -10000);
-    }
-
-    if (depth === 0) {
-        return evaluateBoard(aiPlayer);
-    }
-
-    if (isMaximizingPlayer) {
-        let maxScore = -Infinity;
-        for (const move of legalMoves) {
-            board[move.row][move.col] = aiPlayer;
-            const score = minimax(depth - 1, alpha, beta, false, aiPlayer, humanPlayer);
-            board[move.row][move.col] = 0;
-            maxScore = Math.max(maxScore, score);
-            alpha = Math.max(alpha, score);
-            if (beta <= alpha) break;
-        }
-        return maxScore;
-    } else {
-        let minScore = Infinity;
-        for (const move of legalMoves) {
-            board[move.row][move.col] = humanPlayer;
-            const score = minimax(depth - 1, alpha, beta, true, aiPlayer, humanPlayer);
-            board[move.row][move.col] = 0;
-            minScore = Math.min(minScore, score);
-            beta = Math.min(beta, score);
-            if (beta <= alpha) break;
-        }
-        return minScore;
-    }
-}
-
-function evaluateBoard(forPlayer) {
-    const opponent = getOpponent(forPlayer);
-    const myMoves = countLegalMoves(forPlayer);
-    const oppMoves = countLegalMoves(opponent);
-
-    if (myMoves === 0 && oppMoves === 0) {
-        return 0;
-    }
-    if (myMoves === 0) {
-        return -10000;
-    }
-    if (oppMoves === 0) {
-        return 10000;
-    }
-
-    const mobilityScore = myMoves - oppMoves;
-    const centerScore = getBoardCenterScore(forPlayer) - getBoardCenterScore(opponent);
-    const groupScore = getBoardGroupScore(forPlayer) - getBoardGroupScore(opponent);
-    const edgePenalty = getEdgePenalty(forPlayer) - getEdgePenalty(opponent);
-
-    return WEIGHT_MOBILITY * mobilityScore
-        + WEIGHT_CENTER * centerScore
-        + WEIGHT_GROUP * groupScore
-        - WEIGHT_EDGE * edgePenalty;
-}
-
 function getCenterScore(row, col) {
     const centerRow = (boardSize - 1) / 2;
     const centerCol = (boardSize - 1) / 2;
@@ -1239,20 +1160,6 @@ function getCenterScore(row, col) {
     const distance = Math.abs(row - centerRow) + Math.abs(col - centerCol);
 
     return maxDistance - distance;
-}
-
-function getBoardCenterScore(player) {
-    let score = 0;
-
-    for (let row = 0; row < boardSize; row++) {
-        for (let col = 0; col < boardSize; col++) {
-            if (board[row][col] === player) {
-                score += getCenterScore(row, col);
-            }
-        }
-    }
-
-    return score;
 }
 
 function getGroupScore(row, col, player) {
@@ -1270,40 +1177,6 @@ function getGroupScore(row, col, player) {
     }
 
     return friendlyCount;
-}
-
-function getBoardGroupScore(player) {
-    let score = 0;
-
-    for (let row = 0; row < boardSize; row++) {
-        for (let col = 0; col < boardSize; col++) {
-            if (board[row][col] === player) {
-                score += getGroupScore(row, col, player);
-            }
-        }
-    }
-
-    return score / 2;
-}
-
-function getEdgePenalty(player) {
-    let penalty = 0;
-    const lastIndex = boardSize - 1;
-
-    for (let row = 0; row < boardSize; row++) {
-        for (let col = 0; col < boardSize; col++) {
-            if (board[row][col] === player) {
-                if (row === 0 || row === lastIndex || col === 0 || col === lastIndex) {
-                    penalty += 1;
-                }
-                if ((row === 0 || row === lastIndex) && (col === 0 || col === lastIndex)) {
-                    penalty += 2;
-                }
-            }
-        }
-    }
-
-    return penalty;
 }
 
 // ==================== 棋谱系统 ====================
@@ -1380,7 +1253,7 @@ function validateRecord(record) {
 
 function enterReplayMode(record) {
     stopAiTimer();
-    resetMasterSession();
+    resetAiSession();
     stopReplayTimer();
     overlay.classList.add("hidden");
 

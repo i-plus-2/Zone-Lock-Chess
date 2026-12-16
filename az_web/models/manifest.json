@@ -1,0 +1,56 @@
+{
+  "formatVersion": 1,
+  "threshold": 2,
+  "models": {
+    "7": {
+      "id": "az100-n7-bb1687ff34a0",
+      "boardSize": 7,
+      "path": "az100-n7-bb1687ff34a0.onnx",
+      "sha256": "a7085ae534234dec3ac235a9c4f716e28fb648f33ae0f6318128e70779da367c",
+      "checkpointSha256": "bb1687ff34a0854b35a4c207b7bfb6ac62cd4cd1ff7d227753c651584f1d4691",
+      "bytes": 1531797,
+      "cPuct": 1.5,
+      "search": {
+        "standard": {
+          "simulations": 64
+        }
+      }
+    },
+    "9": {
+      "id": "az80-n9-105bb086fd86",
+      "boardSize": 9,
+      "path": "az80-n9-105bb086fd86.onnx",
+      "sha256": "73a715338b50f39ded07815a51a08546ee8abace9af868b4542a858f12347ba2",
+      "checkpointSha256": "105bb086fd8613e9f90e39c4a835652e1d819690f28c34c10ecf3e7b66694335",
+      "bytes": 1573400,
+      "cPuct": 1.5,
+      "search": {
+        "standard": {
+          "simulations": 64,
+          "extendTo": 128,
+          "extendForPlayer": 2,
+          "maxLeaderVisits": 1
+        }
+      }
+    },
+    "11": {
+      "id": "az40-n11-2c018af7728d",
+      "boardSize": 11,
+      "path": "az40-n11-2c018af7728d.onnx",
+      "sha256": "13d7562a86bbecf6a222f0f9f4e598bc0ff6b04aa9e60abc5f4ed6814b4c7b50",
+      "checkpointSha256": "2c018af7728d76039bacd094d45975aa24e769d2be1e7ffaabf97becec19e1b0",
+      "bytes": 1648440,
+      "cPuct": 1.5,
+      "search": {
+        "standard": {
+          "simulations": 64,
+          "extendTo": 128,
+          "visitGap": 2
+        },
+        "fixed128": {
+          "simulations": 128
+        }
+      }
+    }
+  }
+}

@@ -2,7 +2,7 @@
 
 **在线体验**：可直接访问 [https://thudyq.github.io/Zone-Lock-Chess/](https://thudyq.github.io/Zone-Lock-Chess/) 开始游戏，无需任何安装。
 
-> 更新提示：AI对战模式增加“大师”难度（基于MCTS），欢迎挑战！原代码见 [mcts/](mcts/)。特别鸣谢：[RYAN](https://github.com/ryan20070326-ai/)
+特别鸣谢 RYAN 对 MCTS 实现的贡献。[MCTS 源码](mcts/) · [RYAN](https://github.com/ryan20070326-ai/)
 
 **封域棋** 是一款基于原创规则的双人策略棋类游戏，支持本地双人对战、人机对战以及在线多人对战。游戏围绕“限制对手行动空间”的核心机制展开，规则简洁但富有深度。
 
@@ -40,22 +40,11 @@
 - **游戏结束弹窗**：胜负或平局时显示醒目弹窗，提供“再来一局”和“导出棋谱”快捷操作。
 
 ### 人机对战（AI）
-AI 系统提供五种难度等级，满足不同水平玩家的需求：
-- **简单**：完全随机落子，适合新手熟悉规则。
-- **中等**：采用混合启发式评估函数（综合可行动作数、中心控制、集团密度），选择最优落点。
-- **困难**：基于 Minimax 算法 + Alpha-Beta 剪枝，搜索深度为 2 层，模拟对手应对。
-- **专家**：搜索深度提升至 3 层，策略性更强，适合挑战。
-- **大师**：基于 MCTS 算法，**目前最强难度**，默认参数如下：
+三个棋盘尺寸均提供简单、普通和 AlphaZero。
 
-	```text
-	timeLimit                 2.0 秒/步
-	exploration               sqrt(4.0)
-	rolloutTemperature        1.3
-	rolloutCandidateLimit     12
-	maxSearchSteps            8
-	valueDeadzoneRatio        0.01
-	visitFractionThreshold    0.8
-	```
+- **简单**随机选择一个合法落点，适合新手熟悉规则。
+- **普通**综合合法落点数、中心控制和棋子聚集程度来选择落点。
+- **AlphaZero**在首次使用时加载对应棋盘的模型。7×7 固定搜索 64 次。9×9 从 64 次起步，执白且最高访问次数仅为 1 时补到 128 次。11×11 从 64 次起步，前两名访问次数相差不超过 2 次时补到 128 次。[模型导出与验证](az_web/README.md)
 
 玩家可以自由选择执黑或执白，AI 会自动适应并延迟响应以模拟思考过程。
 
@@ -168,7 +157,7 @@ AI 系统提供五种难度等级，满足不同水平玩家的需求：
 
 ### 本地双人 / 人机对战
 1. 克隆或下载完整仓库。
-2. 可直接打开 `index.html` 进行本地对战。使用大师 AI 或联机时，请运行 `node server.js`，并访问 `http://localhost:3000/`。
+2. 可直接打开 `index.html` 进行本地对战。使用 AlphaZero 或联机时，请运行 `node server.js`，并访问 `http://localhost:3000/`。
 
 ### 在线对战
 1. 确保已安装 [Node.js](https://nodejs.org/)（v16 及以上）。
