@@ -127,12 +127,13 @@ select {
 
 #mainArea {
     display: flex;
-    justify-content: center;
+    justify-content: safe center;
     align-items: flex-start;
     gap: 20px;
     max-width: none;
     margin: 0 auto;
     padding: 0;
+    overflow-x: auto;
 }
 
 #mainArea > * {
