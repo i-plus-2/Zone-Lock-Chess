@@ -29,9 +29,9 @@ async function setup(t, options = {}) {
     return { base, request, advance(minutes) { now += minutes * 60000; cleanup(); } };
 }
 
-async function game(t) {
+async function game(t, boardSize = 7) {
     const { request, advance } = await setup(t);
-    const { code } = await request("/create-room", { boardSize: 7 });
+    const { code } = await request("/create-room", { boardSize });
     const a = await request("/join-room", { code });
     const b = await request("/join-room", { code });
     const post = (route, p, data = {}, status) =>
@@ -75,6 +75,26 @@ test("undo, restart and resize require the other player", async t => {
     }
 });
 
+test("13x13 rooms accept the last row and column, undo and negotiated resizing", async t => {
+    const { a, b, post, state } = await game(t, 13);
+    await post("/move", a, { row: 13, col: 12 }, 400);
+    await post("/move", a, { row: 12, col: 12 });
+    await post("/move", b, { row: 11, col: 12 }, 400);
+    await post("/move", b, { row: 11, col: 11 });
+    await post("/undo", b, { action: "propose" });
+    await post("/undo", a, { action: "approve" });
+    const snapshot = await state(b);
+    assert.equal(snapshot.board[12][12], 1);
+    assert.equal(snapshot.board[11][11], 0);
+    for (const boardSize of [9, 13]) {
+        await post("/change-board-size", a, { action: "propose", boardSize });
+        const { state } = await post("/change-board-size", b, { action: "approve", boardSize });
+        assert.equal(state.boardSize, boardSize);
+        assert.equal(state.board.flat().length, boardSize ** 2);
+        assert.deepEqual(state.moveHistory, []);
+    }
+});
+
 test("finish a game and vote for a rematch", async t => {
     const { a, b, post, state } = await game(t);
     let s = await state(a);
@@ -92,11 +112,15 @@ test("finish a game and vote for a rematch", async t => {
 test("public files include AI dependencies and exclude development files", async t => {
     const { base, request } = await setup(t);
     for (const path of ["/", "/rules.js", "/az_web/worker.mjs", "/mcts/chess-engine.js",
-        "/alphazero/vendor/chess-engine.mjs", "/az_web/models/manifest.json"]) {
+        "/alphazero/vendor/chess-engine.mjs", "/az_web/endgame.mjs", "/az_web/models/manifest.json"]) {
         const res = await fetch(base + path);
         assert.equal(res.status, 200);
         await res.text();
     }
+    const model = require("./az_web/models/manifest.json").models[13];
+    const weights = await fetch(base + "/az_web/models/" + model.path);
+    assert.equal(weights.status, 200);
+    assert.equal((await weights.arrayBuffer()).byteLength, model.bytes);
     for (const path of ["/server.js", "/README.md", "/az_web/check.mjs"]) {
         await request(path, undefined, null, 404);
     }

@@ -51,6 +51,21 @@
           "simulations": 128
         }
       }
+    },
+    "13": {
+      "id": "az84-avg8-n13-e61c7ad76692",
+      "boardSize": 13,
+      "path": "az84-avg8-n13-e61c7ad76692.onnx",
+      "sha256": "2b50d9e8878205ec2cd71cd55eac67147f9f11f51ae360938d00d7940d6161bc",
+      "checkpointSha256": "e61c7ad76692f98631e0ab782f7b4a09050680224348e82c1b0f8443d79b6033",
+      "bytes": 2218916,
+      "cPuct": 1.5,
+      "search": {
+        "standard": {
+          "simulations": 128,
+          "rootWidth": 16
+        }
+      }
     }
   }
 }

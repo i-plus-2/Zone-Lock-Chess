@@ -267,7 +267,7 @@ function handleGame(rooms, route, body, authorization, now) {
 const assets = new Map([
     "index.html", "script.js", "rules.js", "style.css", "mcts/chess-engine.js",
     "alphazero/vendor/chess-engine.mjs", "az_web/worker.mjs", "az_web/inference.mjs",
-    "az_web/search.mjs", "az_web/models/manifest.json", "az_web/runtime/ort.wasm.min.mjs",
+    "az_web/search.mjs", "az_web/endgame.mjs", "az_web/models/manifest.json", "az_web/runtime/ort.wasm.min.mjs",
     "az_web/runtime/ort-wasm-simd-threaded.mjs", "az_web/runtime/ort-wasm-simd-threaded.wasm",
     "az_web/runtime/LICENSE", "az_web/runtime/ThirdPartyNotices.txt",
     ...Object.values(require("./az_web/models/manifest.json").models).map(model => {

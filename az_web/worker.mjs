@@ -1,6 +1,6 @@
 import { replayMoves } from "../mcts/chess-engine.js";
 import { createEvaluator } from "./inference.mjs";
-import { chooseMove } from "./search.mjs";
+import { chooseMove } from "./search.mjs?v=timed";
 
 const manifestUrl = new URL("./models/manifest.json", import.meta.url);
 let manifest;
@@ -17,7 +17,9 @@ async function loadModel(size) {
     const model = manifest.models[size];
     if (!model || model.boardSize !== size) throw new Error(`当前没有 ${size}×${size} 模型`);
     if (loadedModel !== model.id) {
-        evaluate = await createEvaluator(new URL(model.path, manifestUrl).href);
+        const evaluator = await createEvaluator(new URL(model.path, manifestUrl).href);
+        await evaluator(replayMoves(size, []));
+        evaluate = evaluator;
         loadedModel = model.id;
     }
     return model;
@@ -37,7 +39,8 @@ self.onmessage = async ({ data: message }) => {
         const model = await loadModel(boardSize);
         const settings = model.search[profile];
         if (!settings) throw new Error("当前棋盘不支持此搜索档位");
-        const result = await chooseMove(env, evaluate, settings, model.cPuct);
+        const report = move => self.postMessage({ type: "candidate", requestId, gameId, ...move });
+        const result = await chooseMove(env, evaluate, settings, model.cPuct, report);
         self.postMessage({ type: "result", requestId, gameId, ...result });
     } catch (error) {
         self.postMessage({ type: "error", requestId, gameId, error: error.message });

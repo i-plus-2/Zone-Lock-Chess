@@ -14,6 +14,7 @@ const NEIGHBOR_DIRECTIONS = [
 ];
 
 const AI_DELAY_MS = 300;
+const AI_WATCHDOG_MS = 930; // 预留主线程落子和渲染时间
 
 const WEIGHT_MOBILITY = 2.0;
 const WEIGHT_CENTER = 0.8;
@@ -552,6 +553,7 @@ function loadSavedTheme() {
 // ==================== 棋盘渲染 ====================
 function renderBoard(animateAutoFill = false) {
     document.documentElement.style.setProperty("--board-size", boardSize);
+    document.documentElement.classList.toggle("board-13", boardSize === 13);
 
     boardDiv.innerHTML = "";
     columnLabelsDiv.innerHTML = "";
@@ -959,7 +961,7 @@ function prepareAlphaZeroIfNeeded() {
 async function prepareAlphaZero() {
     if (aiModel?.size === boardSize) return aiModel.loading;
     if (aiModel) disposeAiModel();
-    const model = { size: boardSize, ready: false, worker: new Worker("./az_web/worker.mjs?v=prepare-1", { type: "module" }) };
+    const model = { size: boardSize, ready: false, worker: new Worker("./az_web/worker.mjs?v=timed", { type: "module" }) };
     aiModel = model;
     model.loading = sendAiWorkerRequest(model, { type: "prepare", boardSize }).then(() => {
         if (aiModel !== model) return;
@@ -991,9 +993,18 @@ function sendAiWorkerRequest(model, payload) {
     const requestId = ++aiRequestId;
     const gameId = aiGameId;
     return new Promise((resolve, reject) => {
+        const timed = payload.type === "choose";
+        let candidate = null;
         const timeout = setTimeout(() => {
+            if (timed && gameId === aiGameId && model === aiModel) {
+                // An unusually slow WASM call cannot be interrupted inside the Worker.
+                cleanup();
+                disposeAiModel();
+                resolve(candidate || findBestMove(getLegalMoves(aiColor), aiColor));
+                return;
+            }
             fail(new Error(payload.type === "prepare" ? "模型加载超时" : "AI 搜索超时"));
-        }, 60000);
+        }, timed ? AI_WATCHDOG_MS : 60000);
 
         const cleanup = () => {
             clearTimeout(timeout);
@@ -1004,6 +1015,10 @@ function sendAiWorkerRequest(model, payload) {
         const onMessage = event => {
             const message = event.data;
             if (!message || message.requestId !== requestId || message.gameId !== gameId) return;
+            if (message.type === "candidate") {
+                candidate = message;
+                return;
+            }
             cleanup();
             if (message.type === "error") reject(new Error(message.error));
             else resolve(message);
@@ -1050,7 +1065,10 @@ async function makeAiMove() {
                 bestMove = getRandomMove(legalMoves);
                 break;
             case DIFFICULTY_ALPHAZERO:
-                bestMove = await requestWorkerMove();
+                // 各尺寸模型空盘均首选天元，首手不用等待预载。
+                bestMove = aiColor === PLAYER_BLACK && moveHistory.length === 0
+                    ? { row: (boardSize - 1) / 2, col: (boardSize - 1) / 2 }
+                    : await requestWorkerMove();
                 break;
             case DIFFICULTY_MEDIUM:
             default:
@@ -1097,15 +1115,16 @@ function findBestMove(moves, player) {
 function evaluateMove(row, col, player) {
     const opponent = getOpponent(player);
     board[row][col] = player;
-    const aiMoves = getLegalMoves(player).length;
-    const playerMoves = getLegalMoves(opponent).length;
+    const aiMoves = countLegalMoves(player);
+    const playerMoves = countLegalMoves(opponent);
     board[row][col] = 0;
 
     const mobilityScore = aiMoves - playerMoves;
     const centerScore = getCenterScore(row, col);
     const groupScore = getGroupScore(row, col, player);
 
-    return WEIGHT_MOBILITY * mobilityScore + WEIGHT_CENTER * centerScore + WEIGHT_GROUP * groupScore;
+    // 先比较封点数，距离和聚集程度只用于破同分。
+    return WEIGHT_MOBILITY * mobilityScore + (WEIGHT_CENTER * centerScore + WEIGHT_GROUP * groupScore) / boardSize;
 }
 
 function getCenterScore(row, col) {
@@ -1221,7 +1240,6 @@ function enterReplayMode(record) {
     moveHistory = record.moves.map((move) => ({ ...move }));
 
     applyReplayIndex(0);
-    updateReplayControls();
 
     const playerColorDiv = document.getElementById("playerColorSelection");
     if (playerColorDiv) playerColorDiv.style.display = "none";
@@ -1237,7 +1255,6 @@ function exitReplayMode() {
     stopReplayTimer();
 
     applyReplayIndex(moveHistory.length);
-    updateReplayControls();
     updateModeSpecificUI();
 }
 
@@ -1255,6 +1272,7 @@ function applyReplayIndex(index) {
     updateTurnText();
     updateEvaluation(position.gameOver);
     updateHistoryList();
+    updateReplayControls();
 }
 
 function replayFirst() {

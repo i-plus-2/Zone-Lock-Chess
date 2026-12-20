@@ -822,6 +822,60 @@ select {
     }
 }
 
+/* 13 路棋盘优先保证棋盘和对局操作同时可见。 */
+.board-13 #topBar p {
+    margin: 0;
+}
+
+.board-13 #topBar {
+    margin-bottom: 16px;
+}
+
+@media (min-width: 901px) {
+    .board-13 {
+        --panel-space: 800px;
+        --cell-size: clamp(30px, min((100vw - var(--panel-space)) / 13, (100vh - 255px) / 13), 60px);
+        --piece-size: calc(var(--cell-size) * 0.7);
+    }
+
+    .board-13 #sidePanel {
+        width: 332px;
+    }
+}
+
+@media (max-width: 1259px) {
+    .board-13 #infoPanel {
+        order: 1;
+    }
+}
+
+@media (min-width: 901px) and (max-width: 1259px) {
+    .board-13 {
+        --panel-space: 500px;
+    }
+
+    .board-13 #mainArea {
+        flex-wrap: wrap;
+        justify-content: center;
+    }
+
+    .board-13 #infoPanel {
+        flex-basis: 100%;
+        max-width: 940px;
+    }
+}
+
+@media (max-width: 900px) {
+    .board-13 #gameArea {
+        --piece-size: 70%;
+    }
+
+    .board-13 .coord-label {
+        min-width: 0;
+        font-size: clamp(10px, 3vw, 14px) !important;
+    }
+}
+
 /* ==================== 工具类 ==================== */
 
 .hidden {

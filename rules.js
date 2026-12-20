@@ -1,5 +1,5 @@
 (function () {
-    const BOARD_SIZES = Object.freeze([7, 9, 11]);
+    const BOARD_SIZES = Object.freeze([7, 9, 11, 13]);
     const DEFAULT_BOARD_SIZE = 9;
     const THRESHOLD = 2;
     const DIRECTIONS = [[-1, 0], [1, 0], [0, -1], [0, 1]];
