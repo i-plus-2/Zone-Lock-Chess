@@ -34,13 +34,4 @@ The included ONNX assets are ready to play. To rebuild the 7×7 through 11×11 m
 node az_web/check.mjs experiments/alphazero/web-release/fixtures az_web/models 7 9 11
 ```
 
-Rebuilding 13×13 requires the separate `zlc13` training package and its averaged Swing checkpoint. With the training checkout one directory above this repository, run the following commands in that Python environment.
-
-```powershell
-$env:PYTHONPATH = (Resolve-Path ..).Path
-python -B -m az_web.export_models --size 13 --swing-checkpoint ../runs/best13/net.pt --fixtures experiments/alphazero/web-release/fixtures
-node az_web/check.mjs experiments/alphazero/web-release/fixtures az_web/models 13
-node --test server.test.js az_web/search.test.mjs
-```
-
 The check compares the six input planes, legal actions, policy logits and value predictions with PyTorch. It also checks model digests, returned move legality, and fixed and adaptive search budgets with the same WASM runtime used in the browser.
