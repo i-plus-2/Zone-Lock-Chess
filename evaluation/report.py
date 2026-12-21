@@ -40,15 +40,18 @@ def check(path, save=None):
     size = int(n)
     if path.is_dir():
         records, expected, seed = read_run(path)
+        count = len(records)
     else:
         records = [json.loads(line) for line in path.read_text(encoding="utf8").splitlines()]
-        expected, seed = None, 20261220
+        # Legacy archives used the original 200-pair book without metadata.
+        book = records[0].get("book") if records else None
+        seed, count = (book["seed"], book["pairs"]) if book is not None else (20261220, 200)
+        expected = None
     starts = [r["start"] for r in records]
     distinct = len({tuple(s) for s in starts})
-    count = len(records) if path.is_dir() else 200
     if size not in (7, 9, 11) or suite != "random" or not starts:
         raise ValueError(f"Unknown or empty suite {path}")
-    if starts != openings(size, count, seed):
+    if len(starts) != count or starts != openings(size, count, seed):
         raise ValueError(f"Opening sequence mismatch in {path}")
 
     data = subprocess.check_output(["node", "evaluation/replay.mjs", n], cwd=ROOT,
@@ -69,6 +72,7 @@ def check(path, save=None):
     print(f", 95% CI [{low:.3%}, {high:.3%}]")
     if save and path.is_dir():
         save.mkdir(parents=True, exist_ok=True)
+        records[0]["book"] = dict(seed=seed, pairs=count)
         text = "".join(json.dumps(r, separators=(",", ":")) + "\n" for r in records)
         (save / (path.name + ".jsonl")).write_text(text, encoding="utf8", newline="\n")
 

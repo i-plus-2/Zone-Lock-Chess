@@ -429,6 +429,15 @@ select {
     margin-bottom: 12px;
 }
 
+#alphaZeroStatus.fallback {
+    font-size: 13px;
+    color: #707070;
+}
+
+.dark #alphaZeroStatus.fallback {
+    color: #aaa;
+}
+
 #playerColorSelection {
     display: flex;
     flex-direction: column;

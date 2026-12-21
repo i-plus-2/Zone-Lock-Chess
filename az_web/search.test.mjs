@@ -5,7 +5,7 @@ import { replayMoves } from "../mcts/chess-engine.js";
 import { candidates, settledValue, solveEndgame } from "./endgame.mjs";
 import { chooseMove } from "./search.mjs";
 
-const settings = { rootWidth: 16, simulations: 128 };
+const settings = { rootWidth: 16, simulations: 128, timeLimitMs: Infinity };
 const flat = async env => ({ policy: new Float32Array(env.cellCount), value: 0 });
 
 // Exhaust all legal replies, including moves on isolated cells, using only
@@ -50,7 +50,7 @@ for (const size of [7, 9, 11, 13]) {
 test("PUCT reports the policy leader before search and refreshes it during extensions", async () => {
     const env = replayMoves(9, []);
     const reports = [];
-    const profile = { simulations: 64, extendTo: 128, visitGap: 2 };
+    const profile = { simulations: 64, extendTo: 128, visitGap: 2, timeLimitMs: Infinity };
     const move = await chooseMove(env, flat, profile, 1.5, m => reports.push(m));
     assert.equal(move.simulations, 128);
     assert.deepEqual(reports.map(m => m.simulations), [0, 16, 32, 48, 64, 80, 96, 112, 128]);
@@ -76,6 +76,21 @@ test("13x13 sequential halving shares visits evenly and reports a legal fallback
     const late = await chooseMove(env, flat, { ...settings, timeLimitMs: 0 }, 1.5);
     assert.equal(late.simulations, 0);
     assert.ok(env.isLegalMove(late.row, late.col));
+});
+
+test("13x13 returns a winning move even when isolated cells put the window below -65", async () => {
+    const cluster = Array.from({ length: 27 }, (_, i) => i);
+    const spread = [40,45,50,55,60,65,70,75,80,85,90,95,100,105,110,115,120,125,130,135,140,145,150,155,160,165,156];
+    const black = spread.flatMap((a, i) => [a, cluster[i]]);
+    const white = cluster.flatMap((a, i) => [a, spread[i]]).concat(28);
+    for (const actions of [black, white]) {
+        const env = replayMoves(13, actions.map((a, i) => ({
+            row: Math.floor(a / 13), col: a % 13, player: 1 + i % 2,
+        })));
+        const move = await chooseMove(env, () => assert.fail("Unexpected inference"), settings, 1.5);
+        assert.ok(move.exact && env.isLegalMove(move.row, move.col));
+        assert.equal(move.value, 1);
+    }
 });
 
 test("13x13 white can only draw at A2, then both colors have independent cells", async () => {

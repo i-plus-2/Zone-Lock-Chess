@@ -1,6 +1,6 @@
 # Web AlphaZero
 
-Start `node server.js`, open the local page over HTTP, and select Human vs AI and AlphaZero. The 7×7 model searches 64 times per move. The 9×9 model starts with 64 searches and continues to 128 when playing white if the most-visited move has only one visit. The 11×11 model starts with 64 searches and continues to 128 if the two most-visited moves are within two visits. The 11×11 `fixed128` profile is available for evaluation.
+Start `node server.js`, open the local page over HTTP, and select Human vs AI and AlphaZero. The 7×7 model runs up to 64 simulations per move. The 9×9 model starts with a budget of 64 and extends it to 128 when playing white if the most-visited move has only one visit. The 11×11 model starts with a budget of 64 and extends it to 128 if the two most-visited moves are within two visits. The 11×11 `fixed128` profile is available for evaluation.
 
 Selecting AlphaZero starts a background download and a warm-up evaluation for the selected board size. Black plays a fixed opening move immediately. White can load while the player considers the opening. A new game on the same board can reuse the ready Worker.
 
@@ -8,7 +8,9 @@ Selecting AlphaZero starts a background download and a warm-up evaluation for th
 
 The Worker removes moves whose blocked targets are a strict subset of another move's targets. It tries an exact win/draw/loss search for up to 180 ms when each side has at most 32 legal cells that can still block the opponent. Isolated cells count towards the final balance. Once no moves can block anything, the remaining moves can be played in any legal order.
 
-All sizes target one second per move after initialization. The 860 ms search budget includes the proof attempt. The Worker reports the policy leader first, then updates the candidate every 16 simulations on the three smaller boards and after each elimination round on 13×13. If a WASM call stalls, the page uses the last candidate after 930 ms, falling back to the ordinary AI if necessary.
+All sizes target one second per move after initialization. The 860 ms search budget includes the proof attempt. The Worker reports the policy leader first, then updates the candidate every 16 simulations on the three smaller boards and after each elimination round on 13×13. With a warm model, the page counts rendering the player's move and scheduling the Worker toward a 930 ms deadline.
+
+At that deadline the page silently plays the latest AlphaZero candidate. If none is available, or the previous search still occupies the Worker, the ordinary AI plays this move and a brief notice replaces the model status until the next turn. Late results cannot change the move. If the Worker remains unresponsive for another five seconds, the page discards it.
 
 ## 13×13 model
 

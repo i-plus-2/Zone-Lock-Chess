@@ -98,7 +98,8 @@ export function solveEndgame(env, deadline) {
             beta = Math.min(beta, hi);
         }
         const start = alpha;
-        let best = -65;
+        // Isolated cells can put the root window below -65. Always try a move.
+        let best = -Infinity;
         const moves = [0, 0, 0, 0, 0, 0];
         for (let m = own; m; m &= m - 1) {
             const degree = count(edges[side][index(m)] & opp);

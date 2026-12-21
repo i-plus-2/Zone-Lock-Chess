@@ -15,6 +15,7 @@ const NEIGHBOR_DIRECTIONS = [
 
 const AI_DELAY_MS = 300;
 const AI_WATCHDOG_MS = 930; // 预留主线程落子和渲染时间
+const AI_STALL_MS = 5000; // 超时落子后，给仍在执行的 WASM 调用留出返回时间
 
 const WEIGHT_MOBILITY = 2.0;
 const WEIGHT_CENTER = 0.8;
@@ -94,6 +95,7 @@ let moveHistory = [];
 let userColor = PLAYER_BLACK;
 let aiColor = PLAYER_WHITE;
 let aiThinking = false;
+let aiFallbackPlayed = false;
 let aiTimer = null;
 let aiModel = null;
 let aiGameId = createAiGameId();
@@ -665,7 +667,7 @@ function createPiece(player, row, col) {
 }
 
 // ==================== 核心游戏逻辑 ====================
-function handleMove(row, col) {
+function handleMove(row, col, usedFallback = false) {
     if (aiThinking || gameOver) return;
 
     if (isOnlineMode && onlinePhase === "color_selection") {
@@ -687,7 +689,10 @@ function handleMove(row, col) {
         return;
     }
 
+    // 模型就绪后，绘制玩家这手棋和等待主线程调度也计入应手时间。
+    const aiDeadline = aiModel?.ready ? performance.now() + AI_WATCHDOG_MS : undefined;
     placePiece(row, col, currentPlayer);
+    aiFallbackPlayed = usedFallback;
     currentPlayer = getOpponent(currentPlayer);
     const winner = checkGameEnd();
 
@@ -697,7 +702,7 @@ function handleMove(row, col) {
     updateEvaluation();
     updateHistoryList();
 
-    triggerAiIfNeeded();
+    triggerAiIfNeeded(aiDeadline);
     saveGameState();
 }
 
@@ -770,14 +775,14 @@ function showGameResult(winner, waitForAutoFill = false) {
     animation.finished.then(reveal, reveal);
 }
 
-function triggerAiIfNeeded() {
+function triggerAiIfNeeded(deadline) {
     prepareAlphaZeroIfNeeded();
     if (gameOver || isReplayMode || aiThinking || gameModeSelect.value !== "ai" || currentPlayer !== aiColor) {
         return;
     }
     aiThinking = true;
     const delay = aiDifficultySelect.value === DIFFICULTY_ALPHAZERO ? 0 : AI_DELAY_MS;
-    aiTimer = setTimeout(makeAiMove, delay);
+    aiTimer = setTimeout(makeAiMove, delay, deadline);
 }
 
 function stopAiTimer() {
@@ -811,9 +816,12 @@ function undoMove() {
 function updateTurnText() {
     const isAlphaZero = gameModeSelect.value === "ai" && aiDifficultySelect.value === DIFFICULTY_ALPHAZERO;
     const hasModel = isAlphaZero && aiModel?.size === boardSize;
-    alphaZeroStatus.hidden = !hasModel;
-    if (hasModel) {
-        const status = aiModel.ready ? "AlphaZero 模型已就绪" : "正在加载 AlphaZero…";
+    const showFallback = isAlphaZero && aiFallbackPlayed;
+    alphaZeroStatus.hidden = !hasModel && !showFallback;
+    alphaZeroStatus.classList.toggle("fallback", showFallback);
+    if (!alphaZeroStatus.hidden) {
+        const status = showFallback ? "模型推理超时，已由普通ai落子"
+            : aiModel.ready ? "AlphaZero 模型已就绪" : "正在加载 AlphaZero…";
         if (alphaZeroStatus.textContent !== status) alphaZeroStatus.textContent = status;
     }
     if (isReplayMode) {
@@ -933,6 +941,7 @@ function createAiGameId() {
 
 function resetAiSession() {
     aiGameId = createAiGameId();
+    aiFallbackPlayed = false;
     stopAiTimer();
     aiThinking = false;
     if (aiModel && (gameModeSelect.value !== "ai"
@@ -946,7 +955,8 @@ function resetAiSession() {
 function disposeAiModel() {
     const model = aiModel;
     aiModel = null;
-    alphaZeroStatus.hidden = true;
+    // Releasing a stalled Worker must not erase the last move's notice.
+    alphaZeroStatus.hidden = !aiFallbackPlayed;
     model.cancel?.();
     model.worker.terminate();
 }
@@ -975,42 +985,46 @@ async function prepareAlphaZero() {
     return model.loading;
 }
 
-async function requestWorkerMove() {
+async function requestWorkerMove(deadline) {
     const gameId = aiGameId;
     await prepareAlphaZero();
     if (gameId !== aiGameId) return null;
+    // Do not queue a new search behind an unresponsive Worker.
+    const remaining = deadline === undefined ? AI_WATCHDOG_MS : deadline - performance.now();
+    if (aiModel.draining || remaining <= 0) return null;
     return sendAiWorkerRequest(aiModel, {
         type: "choose",
         boardSize,
         moves: moveHistory.map(move => ({ ...move })),
         aiColor,
         profile: "standard"
-    });
+    }, remaining);
 }
 
-function sendAiWorkerRequest(model, payload) {
+function sendAiWorkerRequest(model, payload, timeoutMs = 60000) {
     const { worker } = model;
     const requestId = ++aiRequestId;
     const gameId = aiGameId;
     return new Promise((resolve, reject) => {
         const timed = payload.type === "choose";
         let candidate = null;
-        const timeout = setTimeout(() => {
+        let timeout = setTimeout(() => {
             if (timed && gameId === aiGameId && model === aiModel) {
-                // An unusually slow WASM call cannot be interrupted inside the Worker.
-                cleanup();
-                disposeAiModel();
-                resolve(candidate || findBestMove(getLegalMoves(aiColor), aiColor));
+                // Play now, but keep the warm Worker if its late reply arrives.
+                model.draining = true;
+                timeout = setTimeout(() => fail(new Error("AI Worker 无响应")), AI_STALL_MS);
+                resolve(candidate);
                 return;
             }
             fail(new Error(payload.type === "prepare" ? "模型加载超时" : "AI 搜索超时"));
-        }, timed ? AI_WATCHDOG_MS : 60000);
+        }, timeoutMs);
 
         const cleanup = () => {
             clearTimeout(timeout);
             worker.removeEventListener("message", onMessage);
             worker.removeEventListener("error", onError);
             model.cancel = null;
+            model.draining = false;
         };
         const onMessage = event => {
             const message = event.data;
@@ -1019,9 +1033,10 @@ function sendAiWorkerRequest(model, payload) {
                 candidate = message;
                 return;
             }
+            if (message.type === "error") return fail(new Error(message.error));
+            const late = model.draining;
             cleanup();
-            if (message.type === "error") reject(new Error(message.error));
-            else resolve(message);
+            if (!late) resolve(message);
         };
         const onError = event => {
             fail(new Error(event.message || "AI Worker 加载失败"));
@@ -1045,7 +1060,7 @@ function sendAiWorkerRequest(model, payload) {
     });
 }
 
-async function makeAiMove() {
+async function makeAiMove(deadline) {
     aiTimer = null;
     if (gameOver || isReplayMode || gameModeSelect.value !== "ai" || currentPlayer !== aiColor) {
         aiThinking = false;
@@ -1068,7 +1083,7 @@ async function makeAiMove() {
                 // 各尺寸模型空盘均首选天元，首手不用等待预载。
                 bestMove = aiColor === PLAYER_BLACK && moveHistory.length === 0
                     ? { row: (boardSize - 1) / 2, col: (boardSize - 1) / 2 }
-                    : await requestWorkerMove();
+                    : await requestWorkerMove(deadline);
                 break;
             case DIFFICULTY_MEDIUM:
             default:
@@ -1089,8 +1104,10 @@ async function makeAiMove() {
         || currentPlayer !== aiColor
     ) return;
     aiThinking = false;
+    const usedFallback = difficulty === DIFFICULTY_ALPHAZERO && !bestMove;
+    if (usedFallback) bestMove = findBestMove(legalMoves, aiColor);
     if (bestMove) {
-        handleMove(bestMove.row, bestMove.col);
+        handleMove(bestMove.row, bestMove.col, usedFallback);
     }
 }
 
@@ -1114,17 +1131,15 @@ function findBestMove(moves, player) {
 
 function evaluateMove(row, col, player) {
     const opponent = getOpponent(player);
-    board[row][col] = player;
-    const aiMoves = countLegalMoves(player);
-    const playerMoves = countLegalMoves(opponent);
-    board[row][col] = 0;
-
-    const mobilityScore = aiMoves - playerMoves;
+    // 每种走法都消耗己方一个合法点，对手只会失去落点及其上下左右的合法点。
+    const blocked = Number(isLegal(row, col, opponent))
+        + Number(isLegal(row - 1, col, opponent)) + Number(isLegal(row + 1, col, opponent))
+        + Number(isLegal(row, col - 1, opponent)) + Number(isLegal(row, col + 1, opponent));
     const centerScore = getCenterScore(row, col);
     const groupScore = getGroupScore(row, col, player);
 
     // 先比较封点数，距离和聚集程度只用于破同分。
-    return WEIGHT_MOBILITY * mobilityScore + (WEIGHT_CENTER * centerScore + WEIGHT_GROUP * groupScore) / boardSize;
+    return WEIGHT_MOBILITY * blocked + (WEIGHT_CENTER * centerScore + WEIGHT_GROUP * groupScore) / boardSize;
 }
 
 function getCenterScore(row, col) {
